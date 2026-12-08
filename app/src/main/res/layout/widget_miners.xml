@@ -38,9 +38,15 @@
         </LinearLayout>
     </LinearLayout>
 
+    <ImageView
+        android:id="@+id/barre_parc"
+        android:layout_width="match_parent" android:layout_height="4dp"
+        android:layout_marginTop="9dp" android:layout_marginBottom="1dp"
+        android:scaleType="fitXY" android:contentDescription="charge du parc" />
+
     <LinearLayout
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:layout_marginTop="9dp">
+        android:orientation="horizontal" android:layout_marginTop="6dp">
 
         <LinearLayout
             android:layout_width="0dp" android:layout_height="wrap_content"
@@ -55,8 +61,8 @@
 
                 <ImageView
                     android:id="@+id/t1_dot"
-                    android:layout_width="6dp" android:layout_height="6dp"
-                    android:layout_marginEnd="6dp" android:src="@drawable/dot_idle"
+                    android:layout_width="10dp" android:layout_height="10dp"
+                    android:layout_marginEnd="6dp" android:scaleType="fitCenter"
                     android:contentDescription="état" />
 
                 <TextView
@@ -121,8 +127,8 @@
 
                 <ImageView
                     android:id="@+id/t2_dot"
-                    android:layout_width="6dp" android:layout_height="6dp"
-                    android:layout_marginEnd="6dp" android:src="@drawable/dot_idle"
+                    android:layout_width="10dp" android:layout_height="10dp"
+                    android:layout_marginEnd="6dp" android:scaleType="fitCenter"
                     android:contentDescription="état" />
 
                 <TextView
@@ -193,8 +199,8 @@
 
                 <ImageView
                     android:id="@+id/t3_dot"
-                    android:layout_width="6dp" android:layout_height="6dp"
-                    android:layout_marginEnd="6dp" android:src="@drawable/dot_idle"
+                    android:layout_width="10dp" android:layout_height="10dp"
+                    android:layout_marginEnd="6dp" android:scaleType="fitCenter"
                     android:contentDescription="état" />
 
                 <TextView
@@ -259,8 +265,8 @@
 
                 <ImageView
                     android:id="@+id/t4_dot"
-                    android:layout_width="6dp" android:layout_height="6dp"
-                    android:layout_marginEnd="6dp" android:src="@drawable/dot_idle"
+                    android:layout_width="10dp" android:layout_height="10dp"
+                    android:layout_marginEnd="6dp" android:scaleType="fitCenter"
                     android:contentDescription="état" />
 
                 <TextView

@@ -9,8 +9,9 @@ Braiins OS, Antminer S19 sous Vnish, NerdQAxe++, Bitaxe BM1368) :
 ![Le widget sur l'écran d'accueil](docs/widget-reel.jpg)
 
 > **EN** — A native Android home-screen widget for a mixed Bitcoin mining fleet (Antminer/Braiins/Vnish,
-> Bitaxe/NerdQAxe/AxeOS). One LAN aggregator normalises the four different hashrate units, the widget
-> reads a single JSON. Kotlin, no third-party dependency, MIT.
+> Bitaxe/NerdQAxe/AxeOS). Install the APK, tap *Rechercher mes mineurs*: the phone scans its own LAN,
+> finds the machines and normalises the four different hashrate units. No server required (optional
+> aggregator for long history). Kotlin, no third-party dependency, MIT.
 
 > La maquette d'origine, qui a servi à valider la mise en page avant de coder, est dans
 > `docs/apercu-widget.jpg`.
@@ -48,7 +49,16 @@ téléphone affiche.
   silence (« muet depuis 12 min ») — on distingue « ça mine moins » de « je ne l'entends plus »
 - Bouton **↻** pour rafraîchir à la demande, appui sur le widget pour le détail complet
 
+## Les effets, et pourquoi ils sont dessinés en bitmap
+
+Un widget d'écran d'accueil (`RemoteViews`) **n'anime rien** et ne sait dessiner que des images.
+Tout ce qui brille ici est donc rendu en `Bitmap` : aire remplie sous la courbe en dégradé, tracé en
+trois passes (halo large, halo moyen, trait net), tête lumineuse en dégradé radial, voyants d'état
+avec halo, et barre de charge du parc (débit réel sur débit attendu) éclairée par un flou de masque.
+Les fonds de tuiles et de carte sont des dégradés XML, avec un liseré orange à 15 % sur la carte.
+
 ## Architecture
+
 
 ```
    ┌──────────────┐   :4028 (cgminer)   ┌────────────────────┐        ┌──────────────────┐
@@ -65,9 +75,25 @@ téléphone affiche.
 L'agrégateur est en **bibliothèque standard Python** (aucune dépendance), en lecture seule sur les
 mineurs, et n'écoute que sur le LAN.
 
+## Zéro configuration : la découverte
+
+L'APK n'a besoin d'aucun serveur. Au premier lancement, **« Rechercher mes mineurs »** balaie le
+`/24` du téléphone et sonde les deux seules signatures qui existent dans ce petit monde :
+
+- **TCP 4028** — commande cgminer `summary` → Antminer (Braiins OS, Vnish, stock)
+- **HTTP `/api/system/info`** → AxeOS (Bitaxe, NerdQAxe, Octaxe…)
+
+Mesuré sur un vrai `/24` peuplé de quatre machines : **6,8 s** pour 254 adresses (48 sondes en
+parallèle, 420 ms de délai par hôte). Le résultat est mémorisé : les rafraîchissements suivants
+n'interrogent que les adresses connues.
+
+Ce que la découverte ne peut pas faire : mDNS seul ne suffit pas, car les Antminer n'annoncent rien
+— d'où le balayage. Un pare-feu qui bloque le 4028 ou le 80, ou un VLAN séparé, rendra la recherche
+muette : dans ce cas, l'agrégateur ci-dessous reste la solution.
+
 ## Installation
 
-### 1. L'agrégateur (sur la machine qui voit les mineurs)
+### 1. L'agrégateur — **facultatif** (pour l'historique long et les courbes)
 
 ```bash
 cp aggregator/mineurs.config.exemple.json aggregator/mineurs.config.json
@@ -129,6 +155,8 @@ silence d'une machine muette.
 - **Le rafraîchissement automatique d'un widget Android est plafonné à 30 minutes** par le système
   (`updatePeriodMillis`). Le bouton ↻ donne l'instantané. Un temps réel permanent exigerait un service
   de premier plan, avec une notification fixe et son coût en batterie.
+- **Le mode direct ne garde pas d'historique long** : les courbes ne montrent que ce que le
+  téléphone a vu (90 points), parce qu'il ne collecte qu'au moment où le widget se rafraîchit.
 - **Rien n'est exposé sur Internet** : l'agrégateur est fait pour le LAN. Pour un accès distant, passez
   par un tunnel et une authentification, pas par une redirection de port.
 

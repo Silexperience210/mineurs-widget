@@ -6,21 +6,22 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.DashPathEffect
-import android.graphics.Paint
-import android.graphics.Path
 import android.widget.RemoteViews
 import org.json.JSONObject
 
-/** Widget 2 × 2 : une tuile par machine (débit, shares, température, courbe) + total en tête. */
+/**
+ * Widget d'écran d'accueil : une tuile par machine, dans l'ordre où le parc les annonce.
+ *
+ * Aucun identifiant de machine n'est codé en dur : que la source soit l'agrégateur ou la
+ * découverte directe du LAN, ce sont les entrées du JSON qui décident des tuiles. Une
+ * installation neuve affiche donc n'importe quel parc, sans recompilation.
+ */
 class MinersWidget : AppWidgetProvider() {
 
     companion object {
         const val ACTION_REFRESH = "com.silexperience.widgetmineurs.REFRESH"
-        private val ORDRE = listOf("s19pro", "s19_88", "nerdqaxe", "bitaxe")
+        private const val TUILES = 4
 
         private fun idDot(i: Int) = when (i) {
             1 -> R.id.t1_dot; 2 -> R.id.t2_dot; 3 -> R.id.t3_dot; else -> R.id.t4_dot
@@ -40,11 +41,14 @@ class MinersWidget : AppWidgetProvider() {
         private fun idBest(i: Int) = when (i) {
             1 -> R.id.t1_best; 2 -> R.id.t2_best; 3 -> R.id.t3_best; else -> R.id.t4_best
         }
+
+        private val VERT = Color.parseColor("#22C55E")
+        private val AMBRE = Color.parseColor("#F59E0B")
     }
 
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
         val cache = MinersApi.cached(ctx)
-        for (id in ids) dessiner(ctx, mgr, id, cache, horsLigne = cache == null)
+        for (id in ids) dessiner(ctx, mgr, id, cache)
         rafraichir(ctx, ids)
     }
 
@@ -64,117 +68,138 @@ class MinersWidget : AppWidgetProvider() {
         val mgr = AppWidgetManager.getInstance(ctx)
         Thread {
             try {
-                val json = MinersApi.fetch(ctx)
+                val json = Collecte.obtenir(ctx)
                 if (json != null) MinersApi.cache(ctx, json)
                 val aAfficher = json ?: MinersApi.cached(ctx)
-                for (id in ids) dessiner(ctx, mgr, id, aAfficher, horsLigne = json == null)
+                for (id in ids) dessiner(ctx, mgr, id, aAfficher)
             } finally {
                 attente.finish()
             }
         }.start()
     }
 
-    private fun dessiner(
-        ctx: Context,
-        mgr: AppWidgetManager,
-        widgetId: Int,
-        json: JSONObject?,
-        horsLigne: Boolean
-    ) {
+    private fun dessiner(ctx: Context, mgr: AppWidgetManager, widgetId: Int, json: JSONObject?) {
         val v = RemoteViews(ctx.packageName, R.layout.widget_miners)
 
         if (json == null) {
             v.setTextViewText(R.id.total_ths, "—")
-            v.setTextViewText(R.id.online_txt, "hors réseau")
+            v.setTextViewText(R.id.online_txt, "aucun mineur")
             v.setTextViewText(R.id.maj_txt, "")
-            v.setTextViewText(R.id.foot_txt, "Ouvrir l'app : adresse de l'agrégateur")
-            for (i in 1..4) {
+            v.setTextViewText(R.id.foot_txt, "Ouvrir l'app → Rechercher mes mineurs")
+            v.setImageViewBitmap(R.id.barre_parc, Effets.barreParc(ctx, 0.0))
+            for (i in 1..TUILES) {
                 v.setTextViewText(idNom(i), "—")
                 v.setTextViewText(idBig(i), "—")
                 v.setTextViewText(idMeta(i), "")
                 v.setTextViewText(idBest(i), "—")
-                v.setImageViewResource(idDot(i), R.drawable.dot_idle)
-                v.setImageViewBitmap(idSpark(i), sparkline(ctx, emptyList(), false))
+                v.setInt(idBest(i), "setBackgroundResource", 0)
+                v.setImageViewBitmap(idDot(i), Effets.voyant(ctx, 0))
+                v.setImageViewBitmap(idSpark(i), Effets.courbe(ctx, emptyList(), false))
             }
         } else {
             val total = json.optDouble("total_ths", 0.0)
+            val parc = json.optInt("parc", 0)
+            val enLigne = json.optInt("en_ligne", 0)
             val genere = json.optLong("genere", 0L)
             val age = (System.currentTimeMillis() / 1000L) - genere
+            val direct = json.optString("source", "") == "direct"
 
             v.setTextViewText(R.id.total_ths, MinersApi.deux(total))
-            v.setTextViewText(R.id.online_txt, "${json.optInt("en_ligne")}/${json.optInt("parc")} en ligne")
-            v.setTextViewText(R.id.maj_txt, if (age >= 0) MinersApi.age(age) else "")
+            v.setTextViewText(R.id.online_txt, "$enLigne/$parc en ligne")
+            v.setTextViewText(
+                R.id.maj_txt,
+                (if (age >= 0) MinersApi.age(age) else "") + if (direct) " · direct" else ""
+            )
 
-            val mineurs = HashMap<String, JSONObject>()
+            // liste des machines, dans l'ordre annoncé par la source
+            val machines = ArrayList<JSONObject>()
+            val historique = json.optJSONObject("historique")
             val arr = json.optJSONArray("mineurs")
             if (arr != null) for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                mineurs[o.optString("id")] = o
+                arr.optJSONObject(i)?.let { machines.add(it) }
             }
-            val historique = json.optJSONObject("historique")
 
-            var meilleure = 0.0
+            // charge du parc : débit réel sur débit attendu si les firmwares l'annoncent,
+            // sinon simplement la part de machines qui répondent
+            var attendu = 0.0
             var watts = 0.0
-            for ((index, mid) in ORDRE.withIndex()) {
-                val rang = index + 1
-                val m = mineurs[mid]
+            var meilleure = 0.0
+            for (m in machines) {
+                attendu += m.optDouble("attendu_ths", 0.0)
+                watts += m.optDouble("watts", 0.0)
+                val b = m.optDouble("best_session", 0.0)
+                if (b > meilleure) meilleure = b
+            }
+            val ratio = when {
+                attendu > 0.1 -> total / attendu
+                parc > 0 -> enLigne.toDouble() / parc
+                else -> 0.0
+            }
+            v.setImageViewBitmap(R.id.barre_parc, Effets.barreParc(ctx, ratio))
+
+            for (rang in 1..TUILES) {
+                val m = machines.getOrNull(rang - 1)
                 if (m == null) {
-                    v.setTextViewText(idNom(rang), mid.uppercase())
+                    v.setTextViewText(idNom(rang), "—")
                     v.setTextViewText(idBig(rang), "—")
-                    v.setTextViewText(idMeta(rang), "absent")
+                    v.setTextViewText(idMeta(rang), if (rang - 1 == machines.size && machines.isNotEmpty()) "libre" else "")
+                    v.setInt(idMeta(rang), "setTextColor", Color.parseColor("#5C6875"))
                     v.setTextViewText(idBest(rang), "—")
-                    v.setImageViewResource(idDot(rang), R.drawable.dot_idle)
-                    v.setImageViewBitmap(idSpark(rang), sparkline(ctx, emptyList(), false))
+                    v.setInt(idBest(rang), "setBackgroundResource", 0)
+                    v.setImageViewBitmap(idDot(rang), Effets.voyant(ctx, 0))
+                    v.setImageViewBitmap(idSpark(rang), Effets.courbe(ctx, emptyList(), false))
                     continue
                 }
-                val machineEnLigne = m.optBoolean("online", false)
+
+                val id = m.optString("id")
+                val enMarche = m.optBoolean("online", false)
                 val ths = m.optDouble("ths", 0.0)
                 val best = m.optDouble("best_session", 0.0)
-                if (best > meilleure) meilleure = best
-                watts += m.optDouble("watts", 0.0)
-
-                v.setTextViewText(idNom(rang), m.optString("nom", mid).uppercase())
                 val muetDepuis = m.optInt("vu_s", 0)
-                if (!machineEnLigne && ths > 0.0) {
-                    // machine muette : dernières valeurs connues, grisées + âge du silence
+
+                v.setTextViewText(idNom(rang), m.optString("nom", id).uppercase())
+
+                if (!enMarche && ths > 0.0) {
                     v.setTextViewText(idBig(rang), MinersApi.deux(ths))
-                    v.setInt(idBig(rang), "setTextColor", Color.parseColor("#7A8A97"))
+                    v.setInt(idBig(rang), "setTextColor", Color.parseColor("#6E7C89"))
                     v.setTextViewText(idMeta(rang), "muet depuis " + silence(muetDepuis))
+                    v.setInt(idMeta(rang), "setTextColor", AMBRE)
                 } else {
-                    v.setTextViewText(idBig(rang), if (machineEnLigne) MinersApi.deux(ths) else "—")
+                    v.setTextViewText(idBig(rang), if (enMarche) MinersApi.deux(ths) else "—")
                     v.setInt(idBig(rang), "setTextColor", Color.parseColor("#E7EDF3"))
-                    v.setTextViewText(idMeta(rang), meta(m, machineEnLigne))
+                    v.setTextViewText(idMeta(rang), meta(m, enMarche))
+                    v.setInt(idMeta(rang), "setTextColor", Color.parseColor("#8A97A6"))
                 }
-                v.setImageViewResource(
+
+                v.setImageViewBitmap(
                     idDot(rang),
-                    when {
-                        !machineEnLigne -> R.drawable.dot_warn
-                        ths <= 0.0 -> R.drawable.dot_warn
-                        else -> R.drawable.dot_ok
-                    }
+                    Effets.voyant(ctx, when {
+                        !enMarche -> AMBRE
+                        ths <= 0.0 -> AMBRE
+                        else -> VERT
+                    })
                 )
-                // meilleure difficulté de la SESSION de cette machine (solo : c'est le ticket)
-                v.setTextViewText(idBest(rang), if (best > 0) MinersApi.diff(best) else "—")
-                v.setInt(
-                    idBest(rang), "setTextColor",
-                    Color.parseColor(if (best >= 1e9) "#FF6A00" else "#8A97A6")
-                )
+
+                // meilleure difficulté de la SESSION — en solo, c'est le ticket qui compte
+                v.setTextViewText(idBest(rang), if (best > 0) "◆ " + MinersApi.diff(best) else "—")
+                val haut = best >= 1e9
+                v.setInt(idBest(rang), "setTextColor", Color.parseColor(if (haut) "#FF6A00" else "#8A97A6"))
+                v.setInt(idBest(rang), "setBackgroundResource", if (haut) R.drawable.pill_best else 0)
 
                 val serie = ArrayList<Double>()
-                historique?.optJSONArray(mid)?.let { h ->
+                historique?.optJSONArray(id)?.let { h ->
                     for (k in 0 until h.length()) serie.add(h.optDouble(k, 0.0))
                 }
-                v.setImageViewBitmap(idSpark(rang), sparkline(ctx, serie, machineEnLigne && ths > 0.0))
+                v.setImageViewBitmap(idSpark(rang), Effets.courbe(ctx, serie, enMarche && ths > 0.0))
             }
 
             val pied = StringBuilder()
-            if (horsLigne) pied.append("API injoignable · ")
-            pied.append("best ${MinersApi.diff(meilleure)}")
-            if (watts > 0) pied.append(" · ${MinersApi.entier(watts)} W (AxeOS)")
+            if (machines.size > TUILES) pied.append("+${machines.size - TUILES} · ")
+            pied.append("◆ best session ${MinersApi.diff(meilleure)}")
+            if (watts > 0) pied.append(" · ${MinersApi.entier(watts)} W")
             v.setTextViewText(R.id.foot_txt, pied.toString())
         }
 
-        // clic sur le widget → application ; bouton ↻ → rafraîchissement immédiat
         val ouvrir = PendingIntent.getActivity(
             ctx, 0, Intent(ctx, DetailActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -188,9 +213,7 @@ class MinersWidget : AppWidgetProvider() {
         )
         v.setOnClickPendingIntent(R.id.btn_refresh, refresh)
 
-        mgr.apply {
-            updateAppWidget(widgetId, v)
-        }
+        mgr.updateAppWidget(widgetId, v)
     }
 
     private fun silence(secondes: Int): String = when {
@@ -211,47 +234,5 @@ class MinersWidget : AppWidgetProvider() {
         val w = m.optDouble("watts", 0.0)
         if (w > 0) p.add("${MinersApi.entier(w)} W")
         return p.joinToString(" · ")
-    }
-
-    /** Mini-courbe réelle du débit (historique de l'agrégateur). Trait pointillé si pas de données. */
-    private fun sparkline(ctx: Context, serie: List<Double>, trace: Boolean): Bitmap {
-        val densite = ctx.resources.displayMetrics.density
-        val w = (densite * 110f).toInt().coerceAtLeast(200)
-        val h = (densite * 20f).toInt().coerceAtLeast(48)
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        if (!trace || serie.size < 2) {
-            val plat = Paint().apply {
-                color = Color.parseColor("#3A5C6875")
-                strokeWidth = 3f
-                style = Paint.Style.STROKE
-                pathEffect = DashPathEffect(floatArrayOf(14f, 12f), 0f)
-            }
-            c.drawLine(0f, h / 2f, w.toFloat(), h / 2f, plat)
-            return bmp
-        }
-        var mini = Double.MAX_VALUE
-        var maxi = -Double.MAX_VALUE
-        for (v in serie) {
-            if (v < mini) mini = v
-            if (v > maxi) maxi = v
-        }
-        val etendue = if (maxi - mini > 0.05) maxi - mini else 1.0
-        val p = Paint().apply {
-            color = Color.parseColor("#FF6A00")
-            strokeWidth = 4f
-            style = Paint.Style.STROKE
-            strokeJoin = Paint.Join.ROUND
-            strokeCap = Paint.Cap.ROUND
-            isAntiAlias = true
-        }
-        val chemin = Path()
-        serie.forEachIndexed { i, v ->
-            val x = 2f + i * (w - 4f) / (serie.size - 1).toFloat()
-            val y = (h - 6f) - ((v - mini) / etendue * (h - 12f)).toFloat()
-            if (i == 0) chemin.moveTo(x, y) else chemin.lineTo(x, y)
-        }
-        c.drawPath(chemin, p)
-        return bmp
     }
 }

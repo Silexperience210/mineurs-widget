@@ -65,6 +65,35 @@ class DetailActivity : Activity() {
         racine.addView(boutonWidget, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 20 })
 
+        // Découverte : c'est ce qui remplace toute configuration manuelle chez un nouvel
+        // utilisateur. Balayage du /24 local, sondes cgminer (4028) et AxeOS (80).
+        val boutonScan = Button(this).apply {
+            text = "🔍  Rechercher mes mineurs sur le réseau"
+            setOnClickListener {
+                isEnabled = false
+                text = "Recherche…"
+                Thread {
+                    val trouve = Decouverte.scanner { fait ->
+                        handler.post { text = "Recherche… $fait/254" }
+                    }
+                    if (trouve.isNotEmpty()) Decouverte.enregistrer(this@DetailActivity, trouve)
+                    handler.post {
+                        isEnabled = true
+                        text = "🔍  Rechercher mes mineurs sur le réseau"
+                        toast(
+                            when {
+                                trouve.isEmpty() -> "Aucun mineur trouvé — même Wi-Fi ? câble/routeur ?"
+                                else -> "${trouve.size} mineur(s) trouvé(s)"
+                            }
+                        )
+                        relancerWidget()
+                        charger()
+                    }
+                }.start()
+            }
+        }
+        racine.addView(boutonScan)
+
         val boutonRefresh = Button(this).apply {
             text = "↻  Actualiser le widget"
             setOnClickListener {
@@ -87,7 +116,7 @@ class DetailActivity : Activity() {
             setTextColor(Color.parseColor("#E7EDF3"))
             textSize = 12f
             setSingleLine(true)
-            hint = "http://IP:8792/miners.json"
+            hint = "facultatif : " + MinersApi.EXEMPLE_URL
             setHintTextColor(Color.parseColor("#5C6875"))
         }
         ligneUrl.addView(champ, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -137,7 +166,7 @@ class DetailActivity : Activity() {
 
     private fun charger() {
         Thread {
-            val json = MinersApi.fetch(this)
+            val json = Collecte.obtenir(this)
             if (json != null) MinersApi.cache(this, json)
             val aAfficher = json ?: MinersApi.cached(this)
             handler.post { afficher(aAfficher, json == null) }
@@ -147,8 +176,13 @@ class DetailActivity : Activity() {
     private fun afficher(json: JSONObject?, horsLigne: Boolean) {
         corps.removeAllViews()
         if (json == null) {
-            ajouter("Agrégateur injoignable", "#EF4444", 15f, gras = true)
-            ajouter("Vérifie que l'adresse ci-dessous est joignable depuis le téléphone (même Wi-Fi que la maison).", "#8A97A6", 12f)
+            ajouter("Aucun mineur pour l'instant", "#EF4444", 15f, gras = true)
+            ajouter(
+                "Appuie sur « Rechercher mes mineurs » : le téléphone balaie le réseau local et " +
+                    "garde la liste. Un agrégateur n'est utile que pour l'historique long, il se " +
+                    "déclare dans le champ du bas.",
+                "#8A97A6", 12f
+            )
             return
         }
         val age = (System.currentTimeMillis() / 1000L) - json.optLong("genere", 0L)
@@ -157,6 +191,17 @@ class DetailActivity : Activity() {
                 "${json.optInt("en_ligne")}/${json.optInt("parc")} en ligne · relevé ${MinersApi.age(age)}" +
                 if (horsLigne) " · API injoignable" else "",
             "#E7EDF3", 13f, gras = true
+        )
+
+        val direct = json.optString("source", "") == "direct"
+        ajouter(
+            if (direct) {
+                val parc = Decouverte.charger(this).size
+                "Source : découverte directe du réseau ($parc machine(s) connue(s))"
+            } else {
+                "Source : agrégateur " + MinersApi.url(this)
+            },
+            "#5C6875", 11f
         )
 
         val arr = json.optJSONArray("mineurs")

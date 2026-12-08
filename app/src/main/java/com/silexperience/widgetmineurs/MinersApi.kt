@@ -9,14 +9,17 @@ import java.util.Locale
 /** Accès à l'agrégateur des mineurs (LAN) + petit cache local pour afficher sans réseau. */
 object MinersApi {
 
-    const val DEFAULT_URL = "http://192.168.1.10:8792/miners.json"
+    /** Adresse proposée à titre d'exemple dans l'écran de réglage (jamais utilisée par défaut). */
+    const val EXEMPLE_URL = "http://192.168.1.10:8792/miners.json"
     private const val PREFS = "widget_mineurs"
     private const val CLE_URL = "url"
     private const val CLE_CACHE = "cache"
 
     fun url(ctx: Context): String =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_URL, DEFAULT_URL)
-            ?: DEFAULT_URL
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_URL, "") ?: ""
+
+    /** Vrai si un agrégateur a été déclaré : sinon l'appli travaille en direct sur le LAN. */
+    fun urlDefinie(ctx: Context): Boolean = url(ctx).isNotBlank()
 
     fun setUrl(ctx: Context, u: String) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(CLE_URL, u.trim()).apply()
@@ -35,16 +38,19 @@ object MinersApi {
     }
 
     /** Requête bloquante — à appeler hors du fil principal. */
-    fun fetch(ctx: Context, timeoutMs: Int = 5000): JSONObject? = try {
-        val c = URL(url(ctx)).openConnection() as HttpURLConnection
-        c.connectTimeout = timeoutMs
-        c.readTimeout = timeoutMs
-        c.requestMethod = "GET"
-        val body = c.inputStream.bufferedReader().use { it.readText() }
-        c.disconnect()
-        JSONObject(body)
-    } catch (e: Exception) {
-        null
+    fun fetch(ctx: Context, timeoutMs: Int = 5000): JSONObject? {
+        if (!urlDefinie(ctx)) return null
+        return try {
+            val c = URL(url(ctx)).openConnection() as HttpURLConnection
+            c.connectTimeout = timeoutMs
+            c.readTimeout = timeoutMs
+            c.requestMethod = "GET"
+            val body = c.inputStream.bufferedReader().use { it.readText() }
+            c.disconnect()
+            JSONObject(body)
+        } catch (e: Exception) {
+            null
+        }
     }
 
     // ── formatage ────────────────────────────────────────────────────────
