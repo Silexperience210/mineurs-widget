@@ -238,6 +238,24 @@ class MinersWidget : AppWidgetProvider() {
         v.setOnClickPendingIntent(R.id.total_ths, ouvrir)
         v.setOnClickPendingIntent(R.id.online_txt, ouvrir)
 
+        // une tuile = un accès direct au pilotage de CETTE machine
+        if (json != null) {
+            val arrIds = json.optJSONArray("mineurs")
+            for (rang in 1..TUILES) {
+                val machine = arrIds?.optJSONObject(rang - 1) ?: continue
+                val versPilotage = PendingIntent.getActivity(
+                    ctx, 100 + rang,
+                    Intent(ctx, ControlesActivity::class.java)
+                        .putExtra("machine", machine.optString("id"))
+                        .putExtra("ip", machine.optString("ip")),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                v.setOnClickPendingIntent(idNom(rang), versPilotage)
+                v.setOnClickPendingIntent(idBig(rang), versPilotage)
+                v.setOnClickPendingIntent(idDot(rang), versPilotage)
+            }
+        }
+
         val refresh = PendingIntent.getBroadcast(
             ctx, 1, Intent(ctx, MinersWidget::class.java).setAction(ACTION_REFRESH),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

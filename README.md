@@ -169,6 +169,38 @@ L'adresse de l'agrégateur se règle dans l'app (champ en bas), par défaut
 `vu_s` = secondes depuis le dernier relevé réussi (0 = à l'instant) ; il sert à afficher l'âge du
 silence d'une machine muette.
 
+## Pilotage : ce que l'app sait écrire (et ce qu'elle refuse)
+
+Le widget est la sentinelle ; l'écran **Pilotage** est le poste de commande. Chaque tuile du widget
+ouvre directement le pilotage de sa machine. Le chemin d'écriture n'est pas deviné : il est prouvé par
+le firmware lui-même, dont l'interface contient
+
+```js
+updateSystem(e="", i) { return this.httpClient.patch(`${e}/api/system`, i) }
+restart(e="")         { return this.httpClient.post(`${e}/api/system/restart`, {}) }
+```
+
+**AxeOS (Bitaxe, NerdQAxe)** — fréquence, tension, overclock, ventilation (auto ou %), pool principal
+et de secours, redémarrage du minage.
+**Antminer (Braiins OS, Vnish)** — bascule de pool (`switchpool`) et redémarrage du minage par l'API
+cgminer du port 4028 ; le tuning passe par l'API du constructeur, qui exige mot de passe ou jeton.
+
+**Trois garde-fous, non désactivables :**
+
+1. **Mode à blanc par défaut.** Tant que le mode réel n'est pas activé explicitement, aucune requête
+   d'écriture ne part : l'app affiche ce qui *aurait* été envoyé. Le passage en mode réel demande une
+   confirmation qui rappelle les risques.
+2. **Bornes constructeur.** Fréquence et tension sont plafonnées par les valeurs que la machine annonce
+   elle-même (`maxFrequency`, `maxCoreVoltage`) : rien n'est « débridé ».
+3. **Retour arrière automatique.** Tout changement de fréquence, de tension ou d'overclock enregistre
+   l'état précédent ; si la température atteint **80 °C** ou si le débit tombe sous **70 %** de
+   l'attendu dans les **10 minutes**, l'app restaure l'état précédent et le note au journal. Un bouton
+   « Annuler la dernière modification » permet de revenir en arrière à la main.
+
+**Refusé, volontairement** : le flash de firmware (`/api/system/OTA` existe sur ces machines), la
+réinitialisation d'usine, et tout réglage au-delà des plafonds constructeur. Il n'y a pas de retour en
+arrière pour ces trois-là.
+
 ## Permissions, et ce qu'elles servent
 
 | Permission | Pourquoi |

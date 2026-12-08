@@ -1,6 +1,8 @@
 package com.silexperience.widgetmineurs
 
 import org.json.JSONObject
+import java.net.InetSocketAddress
+import java.net.Socket
 
 /**
  * Le diagnostic en français, pas en chiffres : c'est la différence entre un tableau de bord qu'on
@@ -53,5 +55,26 @@ object Dialogue {
         !m.optBoolean("online", false) -> 0xFFF59E0B.toInt()
         diagnostic(m) != null -> 0xFFF59E0B.toInt()
         else -> 0xFF22C55E.toInt()
+    }
+
+    /**
+     * Envoie une commande à l'API cgminer (port 4028) et rend la réponse brute.
+     * Sert aussi bien en lecture (`summary`, `pools`) qu'en écriture (`switchpool`, `restart`).
+     */
+    fun socketCgminer(ip: String, port: Int, payload: String, timeoutMs: Int = 2500): JSONObject? {
+        var s: Socket? = null
+        return try {
+            s = Socket()
+            s.connect(InetSocketAddress(ip, port), timeoutMs)
+            s.soTimeout = timeoutMs
+            s.getOutputStream().write(payload.toByteArray())
+            val texte = s.getInputStream().bufferedReader().readText()
+            val fin = texte.lastIndexOf('}')
+            if (fin < 0) null else JSONObject(texte.substring(0, fin + 1))
+        } catch (e: Exception) {
+            null
+        } finally {
+            try { s?.close() } catch (e: Exception) {}
+        }
     }
 }

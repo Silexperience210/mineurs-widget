@@ -60,7 +60,7 @@ object Collecte {
                 else -> axeos(m)
             }
             val entree = JSONObject().apply {
-                put("id", m.id); put("nom", m.nom); put("ip", m.ip)
+                put("id", m.id); put("nom", m.nom); put("ip", m.ip); put("type", m.type)
             }
             if (mesure != null) {
                 entree.put("online", true)

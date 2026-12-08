@@ -24,6 +24,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ControlesActivity"
+            android:exported="false"
+            android:label="Pilotage"
+            android:parentActivityName=".DetailActivity" />
+
         <receiver
             android:name=".MinersWidget"
             android:exported="true"

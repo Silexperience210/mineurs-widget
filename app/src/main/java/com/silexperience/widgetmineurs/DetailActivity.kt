@@ -96,6 +96,14 @@ class DetailActivity : Activity() {
 
         // Veille : c'est elle qui prévient la nuit. Demande l'autorisation de notification
         // au moment où on l'active, jamais au premier lancement sans explication.
+        val boutonPilotage = Button(this).apply {
+            text = "⚙  Pilotage et réglages fins"
+            setOnClickListener {
+                startActivity(Intent(this@DetailActivity, ControlesActivity::class.java))
+            }
+        }
+        racine.addView(boutonPilotage)
+
         val boutonVeille = Button(this).apply {
             text = if (Surveillance.actif(this@DetailActivity)) "⚡ Veille ACTIVE — désactiver"
                    else "⚡ Activer la veille"
