@@ -3,11 +3,17 @@
 Un widget d'écran d'accueil **Android** qui affiche en un coup d'œil l'état de plusieurs mineurs
 Bitcoin qui ne parlent pas la même langue : Antminer (Braiins OS, Vnish), Bitaxe, NerdQAxe, Octaxe…
 
-![Aperçu du widget](docs/apercu-widget.jpg)
+Capture réelle, widget 4 × 4 sur l'écran d'accueil (quatre machines : Antminer S19 Pro sous
+Braiins OS, Antminer S19 sous Vnish, NerdQAxe++, Bitaxe BM1368) :
+
+![Le widget sur l'écran d'accueil](docs/widget-reel.jpg)
 
 > **EN** — A native Android home-screen widget for a mixed Bitcoin mining fleet (Antminer/Braiins/Vnish,
 > Bitaxe/NerdQAxe/AxeOS). One LAN aggregator normalises the four different hashrate units, the widget
 > reads a single JSON. Kotlin, no third-party dependency, MIT.
+
+> La maquette d'origine, qui a servi à valider la mise en page avant de coder, est dans
+> `docs/apercu-widget.jpg`.
 
 ## Le problème résolu
 
