@@ -37,6 +37,9 @@ class MinersWidget : AppWidgetProvider() {
         private fun idSpark(i: Int) = when (i) {
             1 -> R.id.t1_spark; 2 -> R.id.t2_spark; 3 -> R.id.t3_spark; else -> R.id.t4_spark
         }
+        private fun idBest(i: Int) = when (i) {
+            1 -> R.id.t1_best; 2 -> R.id.t2_best; 3 -> R.id.t3_best; else -> R.id.t4_best
+        }
     }
 
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
@@ -89,6 +92,7 @@ class MinersWidget : AppWidgetProvider() {
                 v.setTextViewText(idNom(i), "—")
                 v.setTextViewText(idBig(i), "—")
                 v.setTextViewText(idMeta(i), "")
+                v.setTextViewText(idBest(i), "—")
                 v.setImageViewResource(idDot(i), R.drawable.dot_idle)
                 v.setImageViewBitmap(idSpark(i), sparkline(ctx, emptyList(), false))
             }
@@ -118,6 +122,7 @@ class MinersWidget : AppWidgetProvider() {
                     v.setTextViewText(idNom(rang), mid.uppercase())
                     v.setTextViewText(idBig(rang), "—")
                     v.setTextViewText(idMeta(rang), "absent")
+                    v.setTextViewText(idBest(rang), "—")
                     v.setImageViewResource(idDot(rang), R.drawable.dot_idle)
                     v.setImageViewBitmap(idSpark(rang), sparkline(ctx, emptyList(), false))
                     continue
@@ -148,6 +153,13 @@ class MinersWidget : AppWidgetProvider() {
                         else -> R.drawable.dot_ok
                     }
                 )
+                // meilleure difficulté de la SESSION de cette machine (solo : c'est le ticket)
+                v.setTextViewText(idBest(rang), if (best > 0) MinersApi.diff(best) else "—")
+                v.setInt(
+                    idBest(rang), "setTextColor",
+                    Color.parseColor(if (best >= 1e9) "#FF6A00" else "#8A97A6")
+                )
+
                 val serie = ArrayList<Double>()
                 historique?.optJSONArray(mid)?.let { h ->
                     for (k in 0 until h.length()) serie.add(h.optDouble(k, 0.0))

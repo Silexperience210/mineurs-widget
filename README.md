@@ -35,7 +35,9 @@ téléphone affiche.
 - **Une tuile par machine** : débit, shares acceptées / rejetées, température, consommation quand le
   firmware la publie
 - **Mini-courbe** du débit (30 dernières minutes, dessinée depuis l'historique réel)
-- **Best share de session** par machine, et la meilleure du parc en pied
+- **Meilleure difficulté de la SESSION sur chaque tuile** (à droite du débit), mise en orange
+  au-delà d'1 G — en solo, c'est la share à haute difficulté qui rapproche d'un bloc. Le pied du
+  widget garde la meilleure des machines
 - **Machine muette** : ses dernières valeurs connues restent affichées, **grisées**, avec l'âge du
   silence (« muet depuis 12 min ») — on distingue « ça mine moins » de « je ne l'entends plus »
 - Bouton **↻** pour rafraîchir à la demande, appui sur le widget pour le détail complet

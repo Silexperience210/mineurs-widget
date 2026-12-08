@@ -82,6 +82,17 @@
                     android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginStart="3dp" android:layout_marginBottom="3dp"
                     android:text="TH/s" android:textColor="@color/dim2" android:textSize="9sp" />
+
+                <View
+                    android:layout_width="0dp" android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/t1_best"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginBottom="2dp"
+                    android:text="—" android:textColor="@color/dim2" android:textSize="10sp"
+                    android:fontFamily="monospace" />
             </LinearLayout>
 
             <TextView
@@ -137,6 +148,17 @@
                     android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginStart="3dp" android:layout_marginBottom="3dp"
                     android:text="TH/s" android:textColor="@color/dim2" android:textSize="9sp" />
+
+                <View
+                    android:layout_width="0dp" android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/t2_best"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginBottom="2dp"
+                    android:text="—" android:textColor="@color/dim2" android:textSize="10sp"
+                    android:fontFamily="monospace" />
             </LinearLayout>
 
             <TextView
@@ -198,6 +220,17 @@
                     android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginStart="3dp" android:layout_marginBottom="3dp"
                     android:text="TH/s" android:textColor="@color/dim2" android:textSize="9sp" />
+
+                <View
+                    android:layout_width="0dp" android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/t3_best"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginBottom="2dp"
+                    android:text="—" android:textColor="@color/dim2" android:textSize="10sp"
+                    android:fontFamily="monospace" />
             </LinearLayout>
 
             <TextView
@@ -253,6 +286,17 @@
                     android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginStart="3dp" android:layout_marginBottom="3dp"
                     android:text="TH/s" android:textColor="@color/dim2" android:textSize="9sp" />
+
+                <View
+                    android:layout_width="0dp" android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/t4_best"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginBottom="2dp"
+                    android:text="—" android:textColor="@color/dim2" android:textSize="10sp"
+                    android:fontFamily="monospace" />
             </LinearLayout>
 
             <TextView
