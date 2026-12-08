@@ -1,0 +1,57 @@
+package com.silexperience.widgetmineurs
+
+import org.json.JSONObject
+
+/**
+ * Le diagnostic en français, pas en chiffres : c'est la différence entre un tableau de bord qu'on
+ * interprète et un outil qui nomme la panne. Sert à la tuile du widget, à l'écran de détail et aux
+ * notifications, pour qu'une même situation se lise partout pareil.
+ */
+object Dialogue {
+
+    fun silence(secondes: Int): String = when {
+        secondes < 90 -> "muet depuis ${secondes} s"
+        secondes < 5400 -> "muet depuis ${secondes / 60} min"
+        secondes < 172800 -> "muet depuis ${secondes / 3600} h"
+        else -> "muet depuis ${secondes / 86400} j"
+    }
+
+    /**
+     * Phrase de diagnostic, ou null si tout va bien.
+     * L'ordre des tests est celui de la gravité : silence, puis chaleur, puis débit, puis rejets.
+     */
+    fun diagnostic(m: JSONObject): String? {
+        val enLigne = m.optBoolean("online", false)
+        val vu = m.optInt("vu_s", 0)
+        if (!enLigne) return if (vu > 0) silence(vu) else "injoignable"
+
+        val temp = m.optDouble("temp_c", 0.0)
+        if (temp >= Surveillance.TEMP_ALERTE_C) return "CHAUD ${MinersApi.entier(temp)} °C"
+
+        val ths = m.optDouble("ths", 0.0)
+        if (ths <= 0.0) return "0 TH/S — POOL ?"
+
+        val attendu = m.optDouble("attendu_ths", 0.0)
+        if (attendu > 0 && ths < attendu * 0.5) {
+            val pct = ((ths / attendu) * 100).toInt()
+            return "$pct % DU DÉBIT ATTENDU"
+        }
+
+        val acc = m.optInt("acc", 0)
+        val rej = m.optInt("rej", 0)
+        if (acc + rej > 20 && rej.toDouble() / (acc + rej) > Surveillance.REJET_ALERTE) {
+            return "$rej REJETÉES"
+        }
+
+        if (m.has("fan_rpm") && m.optInt("fan_rpm", 0) == 0) return "VENTILO À L'ARRÊT"
+
+        return null
+    }
+
+    /** Couleur associée à l'état d'une machine (ambre dès qu'il y a quelque chose à dire). */
+    fun teinte(m: JSONObject): Int = when {
+        !m.optBoolean("online", false) -> 0xFFF59E0B.toInt()
+        diagnostic(m) != null -> 0xFFF59E0B.toInt()
+        else -> 0xFF22C55E.toInt()
+    }
+}

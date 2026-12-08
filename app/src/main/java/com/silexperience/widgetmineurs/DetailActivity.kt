@@ -94,6 +94,24 @@ class DetailActivity : Activity() {
         }
         racine.addView(boutonScan)
 
+        // Veille : c'est elle qui prévient la nuit. Demande l'autorisation de notification
+        // au moment où on l'active, jamais au premier lancement sans explication.
+        val boutonVeille = Button(this).apply {
+            text = if (Surveillance.actif(this@DetailActivity)) "⚡ Veille ACTIVE — désactiver"
+                   else "⚡ Activer la veille"
+            setOnClickListener {
+                val actif = !Surveillance.actif(this@DetailActivity)
+                Surveillance.basculer(this@DetailActivity, actif)
+                text = if (actif) "⚡ Veille ACTIVE — désactiver" else "⚡ Activer la veille"
+                toast(
+                    if (actif) "Veille activée : alerte si un mineur décroche (contrôle ~15 min)"
+                    else "Veille désactivée"
+                )
+                if (actif) demanderNotifications()
+            }
+        }
+        racine.addView(boutonVeille)
+
         val boutonRefresh = Button(this).apply {
             text = "↻  Actualiser le widget"
             setOnClickListener {
@@ -133,6 +151,15 @@ class DetailActivity : Activity() {
         racine.addView(ligneUrl)
 
         setContentView(ScrollView(this).apply { addView(racine) })
+        Surveillance.planifier(this)
+        demanderNotifications()
+    }
+
+    /** Android 13+ : sans cette autorisation, la veille tourne mais ne peut rien afficher. */
+    private fun demanderNotifications() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !Surveillance.notificationsAutorisees(this)) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
     }
 
     private fun demanderAjoutWidget() {
@@ -169,11 +196,12 @@ class DetailActivity : Activity() {
             val json = Collecte.obtenir(this)
             if (json != null) MinersApi.cache(this, json)
             val aAfficher = json ?: MinersApi.cached(this)
-            handler.post { afficher(aAfficher, json == null) }
+            val reseau = Reseau.obtenir(this, forcer = true)
+            handler.post { afficher(aAfficher, json == null, reseau) }
         }.start()
     }
 
-    private fun afficher(json: JSONObject?, horsLigne: Boolean) {
+    private fun afficher(json: JSONObject?, horsLigne: Boolean, reseau: Reseau.Chiffres?) {
         corps.removeAllViews()
         if (json == null) {
             ajouter("Aucun mineur pour l'instant", "#EF4444", 15f, gras = true)
@@ -193,6 +221,40 @@ class DetailActivity : Activity() {
             "#E7EDF3", 13f, gras = true
         )
 
+        // ── la jauge de loterie : ce que le solo mineur doit voir, sans flatterie ──
+        val total = json.optDouble("total_ths", 0.0)
+        val meilleure = run {
+            var v = 0.0
+            val arr2 = json.optJSONArray("mineurs")
+            if (arr2 != null) for (i in 0 until arr2.length())
+                arr2.optJSONObject(i)?.let { if (it.optDouble("best_session", 0.0) > v) v = it.optDouble("best_session", 0.0) }
+            v
+        }
+        if (reseau != null && reseau.difficulte > 0 && total > 0) {
+            val spb = Reseau.secondesParBloc(reseau.difficulte, total)
+            val chance = Reseau.chanceParAn(spb)
+            ajouter(
+                "⛏ LOTERIE — 1 bloc / " + Reseau.duree(spb) + " · " +
+                    String.format(java.util.Locale.FRANCE, "%.2f", chance) + " %/an · ≈" +
+                    MinersApi.entier(Reseau.satsParJour(spb)) + " sats/jour",
+                "#FF6A00", 13f, gras = true
+            )
+            val jackpot = if (reseau.prixUsd > 0)
+                "3,125 BTC ≈ " + MinersApi.entier(3.125 * reseau.prixUsd) + " $" else "3,125 BTC"
+            val f = Reseau.facteur(reseau.difficulte, meilleure)
+            ajouter(
+                "JACKPOT " + jackpot + " · ta meilleure share vaut 1/" +
+                    (if (f > 0) MinersApi.entier(f) else "—") + " de la difficulté réseau",
+                "#8A97A6", 12f
+            )
+            ajouter(
+                "difficulté " + MinersApi.entier(reseau.difficulte) + " · bloc " + reseau.hauteur +
+                    if (reseau.prixUsd > 0) " · BTC " + MinersApi.entier(reseau.prixUsd) + " $" else "",
+                "#5C6875", 11f
+            )
+            ajouter("", "#000000", 8f)
+        }
+
         val direct = json.optString("source", "") == "direct"
         ajouter(
             if (direct) {
@@ -211,6 +273,8 @@ class DetailActivity : Activity() {
             val titre = "${m.optString("nom")}   ${if (online) MinersApi.deux(m.optDouble("ths", 0.0)) + " TH/s" else "hors ligne"}"
             ajouter(titre, if (online) "#FF6A00" else "#F59E0B", 15f, gras = true)
 
+            val souci = Dialogue.diagnostic(m)
+            if (souci != null) ajouter("⚠ " + souci, "#F59E0B", 12f, gras = true)
             val lignes = mutableListOf<String>()
             lignes.add("${m.optString("ip")} · ${m.optString("firmware", "?")}")
             if (online) {

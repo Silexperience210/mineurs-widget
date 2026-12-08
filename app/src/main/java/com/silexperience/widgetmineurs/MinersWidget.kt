@@ -47,6 +47,7 @@ class MinersWidget : AppWidgetProvider() {
     }
 
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
+        Surveillance.planifier(ctx)      // poser le widget arme la veille
         val cache = MinersApi.cached(ctx)
         for (id in ids) dessiner(ctx, mgr, id, cache)
         rafraichir(ctx, ids)
@@ -87,6 +88,8 @@ class MinersWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.maj_txt, "")
             v.setTextViewText(R.id.foot_txt, "Ouvrir l'app → Rechercher mes mineurs")
             v.setImageViewBitmap(R.id.barre_parc, Effets.barreParc(ctx, 0.0))
+            v.setTextViewText(R.id.loterie1, "RÉSEAU INCONNU")
+            v.setTextViewText(R.id.loterie2, "loterie indisponible hors ligne")
             for (i in 1..TUILES) {
                 v.setTextViewText(idNom(i), "—")
                 v.setTextViewText(idBig(i), "—")
@@ -137,6 +140,33 @@ class MinersWidget : AppWidgetProvider() {
             }
             v.setImageViewBitmap(R.id.barre_parc, Effets.barreParc(ctx, ratio))
 
+            // ── jauge de loterie : la vérité du solo mineur, pas un rendement ──
+            val reseau = Reseau.obtenir(ctx)
+            val meilleureShare = machines.maxOfOrNull { it.optDouble("best_session", 0.0) } ?: 0.0
+            if (reseau == null || reseau.difficulte <= 0) {
+                v.setTextViewText(R.id.loterie1, "RÉSEAU INCONNU")
+                v.setTextViewText(R.id.loterie2, "difficulté indisponible (pas de réseau) · best " + MinersApi.diff(meilleureShare))
+            } else {
+                val spb = Reseau.secondesParBloc(reseau.difficulte, total)
+                val chance = Reseau.chanceParAn(spb)
+                val sats = Reseau.satsParJour(spb)
+                val chanceTxt = if (chance >= 1) String.format(java.util.Locale.FRANCE, "%.1f", chance)
+                                else String.format(java.util.Locale.FRANCE, "%.2f", chance)
+                v.setTextViewText(
+                    R.id.loterie1,
+                    "1 BLOC / " + Reseau.duree(spb) + " · " + chanceTxt + " %/AN · ≈" +
+                        MinersApi.entier(sats) + " SATS/J"
+                )
+                val jackpot = if (reseau.prixUsd > 0)
+                    "3,125 BTC ≈ " + MinersApi.entier(3.125 * reseau.prixUsd) + " $"
+                else "3,125 BTC"
+                val facteur = Reseau.facteur(reseau.difficulte, meilleureShare)
+                val best = if (facteur > 0)
+                    "BEST = 1/" + MinersApi.entier(facteur) + " DE LA DIFF"
+                else "BEST " + MinersApi.diff(meilleureShare)
+                v.setTextViewText(R.id.loterie2, "JACKPOT " + jackpot + " · " + best)
+            }
+
             for (rang in 1..TUILES) {
                 val m = machines.getOrNull(rang - 1)
                 if (m == null) {
@@ -159,26 +189,26 @@ class MinersWidget : AppWidgetProvider() {
 
                 v.setTextViewText(idNom(rang), m.optString("nom", id).uppercase())
 
+                val souci = Dialogue.diagnostic(m)
                 if (!enMarche && ths > 0.0) {
                     v.setTextViewText(idBig(rang), MinersApi.deux(ths))
                     v.setInt(idBig(rang), "setTextColor", Color.parseColor("#6E7C89"))
-                    v.setTextViewText(idMeta(rang), "muet depuis " + silence(muetDepuis))
+                    v.setTextViewText(idMeta(rang), souci ?: Dialogue.silence(muetDepuis))
                     v.setInt(idMeta(rang), "setTextColor", AMBRE)
                 } else {
                     v.setTextViewText(idBig(rang), if (enMarche) MinersApi.deux(ths) else "—")
                     v.setInt(idBig(rang), "setTextColor", Color.parseColor("#E7EDF3"))
-                    v.setTextViewText(idMeta(rang), meta(m, enMarche))
-                    v.setInt(idMeta(rang), "setTextColor", Color.parseColor("#8A97A6"))
+                    if (souci != null) {
+                        // une anomalie remplace les chiffres : c'est elle qu'il faut lire
+                        v.setTextViewText(idMeta(rang), souci)
+                        v.setInt(idMeta(rang), "setTextColor", AMBRE)
+                    } else {
+                        v.setTextViewText(idMeta(rang), meta(m, enMarche))
+                        v.setInt(idMeta(rang), "setTextColor", Color.parseColor("#8A97A6"))
+                    }
                 }
 
-                v.setImageViewBitmap(
-                    idDot(rang),
-                    Effets.voyant(ctx, when {
-                        !enMarche -> AMBRE
-                        ths <= 0.0 -> AMBRE
-                        else -> VERT
-                    })
-                )
+                v.setImageViewBitmap(idDot(rang), Effets.voyant(ctx, Dialogue.teinte(m)))
 
                 // meilleure difficulté de la SESSION — en solo, c'est le ticket qui compte
                 v.setTextViewText(idBest(rang), if (best > 0) "◆ " + MinersApi.diff(best) else "—")
@@ -197,6 +227,7 @@ class MinersWidget : AppWidgetProvider() {
             if (machines.size > TUILES) pied.append("+${machines.size - TUILES} · ")
             pied.append("◆ best session ${MinersApi.diff(meilleure)}")
             if (watts > 0) pied.append(" · ${MinersApi.entier(watts)} W")
+            if (Surveillance.actif(ctx)) pied.append(" · ⚡veille")
             v.setTextViewText(R.id.foot_txt, pied.toString())
         }
 

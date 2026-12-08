@@ -24,13 +24,13 @@ object Collecte {
     private const val CLE_HIST = "hist_direct"
     private const val TAILLE_HIST = 90
 
-    fun obtenir(ctx: Context, forcerBalayage: Boolean = false): JSONObject? {
+    fun obtenir(ctx: Context, forcerBalayage: Boolean = false, permettreBalayage: Boolean = true): JSONObject? {
         // 1) agrégateur déclaré et joignable → il fait foi (il garde l'historique long)
         MinersApi.fetch(ctx, 3500)?.let { return it }
 
         // 2) sinon, on travaille en direct sur le parc local
         var parc = Decouverte.charger(ctx)
-        if (parc.isEmpty() || forcerBalayage) {
+        if (permettreBalayage && (parc.isEmpty() || forcerBalayage)) {
             val trouve = Decouverte.scanner()
             if (trouve.isNotEmpty()) {
                 parc = trouve

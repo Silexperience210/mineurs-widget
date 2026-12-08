@@ -38,6 +38,29 @@ téléphone affiche.
 
 ## Ce qu'on voit dans le widget
 
+**La jauge de loterie.** C'est le chiffre qui compte en solo, et personne ne l'affiche : avec la
+difficulté réseau **en direct** (mempool.space, cache d'une heure), le widget calcule l'espérance de
+bloc `T = D × 2³² / H` et l'annonce sans flatterie. Mesuré le 8 décembre 2026 (difficulté
+1,4509 × 10¹⁴, bloc 979 277, BTC 47 950 $) pour un parc de 40,33 TH/s :
+
+- `1 BLOC / 490 ANS · 0,20 %/AN · ≈1 747 SATS/J`
+- `JACKPOT 3,125 BTC ≈ 149 844 $ · BEST = 1/431 620 DE LA DIFF`
+
+La dernière ligne est la plus utile : ta meilleure share de session est encore **431 620 fois trop
+petite** pour valoir un bloc. C'est une mesure, pas une prédiction — et elle vaut mieux qu'un
+« rendement » qui n'existe pas.
+
+**Les alertes.** Un réveil `AlarmManager` toutes les ~15 min interroge le parc et notifie : machine
+muette (10 min), surchauffe (≥ 75 °C), débit nul, débit sous la moitié de l'attendu, plus de 2 % de
+shares rejetées, ventilateur à l'arrêt. Une même alerte ne revient pas avant 2 h. Limite assumée :
+Android (Doze) ne garantit pas mieux que ~15 min, et certains constructeurs font pire — aucune alerte
+instantanée n'est promise.
+
+**Le diagnostic en phrases.** Une tuile n'affiche plus seulement des chiffres : quand quelque chose
+cloche, la phrase remplace la ligne technique (`MUET DEPUIS 12 MIN`, `CHAUD 78 °C`, `0 TH/S — POOL ?`,
+`62 % DU DÉBIT ATTENDU`, `4 REJETÉES`, `VENTILO À L'ARRÊT`), et le voyant passe à l'ambre.
+
+
 - **Total du parc** en TH/s, avec `4/4 en ligne` et l'âge du dernier relevé
 - **Une tuile par machine** : débit, shares acceptées / rejetées, température, consommation quand le
   firmware la publie
@@ -146,6 +169,18 @@ L'adresse de l'agrégateur se règle dans l'app (champ en bas), par défaut
 `vu_s` = secondes depuis le dernier relevé réussi (0 = à l'instant) ; il sert à afficher l'âge du
 silence d'une machine muette.
 
+## Permissions, et ce qu'elles servent
+
+| Permission | Pourquoi |
+|---|---|
+| `INTERNET` | joindre les mineurs du LAN, l'agrégateur, et la difficulté réseau |
+| `ACCESS_NETWORK_STATE` | savoir si le téléphone est sur un réseau |
+| `POST_NOTIFICATIONS` | les alertes (demandée au moment où on active la veille) |
+| `RECEIVE_BOOT_COMPLETED` | reprogrammer la veille après un redémarrage |
+
+Aucune autre. Pas de localisation, pas de stockage, pas de compte, aucune analytique, aucune requête
+vers un service tiers en dehors de mempool.space pour les chiffres publics du réseau.
+
 ## Ce que ce dépôt ne fait pas
 
 - **Il n'écrit rien sur les mineurs** : lecture seule, aucun réglage de fréquence, de tension ou de pool.
@@ -155,6 +190,9 @@ silence d'une machine muette.
 - **Le rafraîchissement automatique d'un widget Android est plafonné à 30 minutes** par le système
   (`updatePeriodMillis`). Le bouton ↻ donne l'instantané. Un temps réel permanent exigerait un service
   de premier plan, avec une notification fixe et son coût en batterie.
+- **La jauge de loterie n'est pas un conseil financier** : à cette échelle, l'espérance d'un parc de
+  40 TH/s (~1 747 sats/jour) reste très en dessous de son électricité (~4,25 €/jour). Le widget
+  affiche cette espérance parce qu'elle est vraie, pas pour la vendre.
 - **Le mode direct ne garde pas d'historique long** : les courbes ne montrent que ce que le
   téléphone a vu (90 points), parce qu'il ne collecte qu'au moment où le widget se rafraîchit.
 - **Rien n'est exposé sur Internet** : l'agrégateur est fait pour le LAN. Pour un accès distant, passez
