@@ -6,6 +6,8 @@
     <!-- Alertes : notification (Android 13+) et reprogrammation du réveil après un redémarrage -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- mise à jour intégrée : Android demande de toute façon une confirmation à la personne -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="true"
@@ -42,6 +44,13 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_info" />
         </receiver>
+
+        <!-- Fournisseur minimal : l'installeur système exige une URI content:// depuis Android 7 -->
+        <provider
+            android:name=".FournisseurApk"
+            android:authorities="com.silexperience.widgetmineurs.fichiers"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <!-- Surveillance périodique : machine muette, surchauffe, débit effondré, rejets -->
         <receiver

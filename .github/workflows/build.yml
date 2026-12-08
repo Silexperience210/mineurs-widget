@@ -32,18 +32,35 @@ jobs:
           fi
           ls "$SDK/platforms" 2>/dev/null || true
 
+      # La clé de signature arrive par secret : sans elle, aucune mise à jour ne pourrait
+      # s'installer par-dessus une version précédente.
+      - name: Clé de signature
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          chmod 600 "$RUNNER_TEMP/release.keystore"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+
       - name: Compilation
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Vérification de l'artefact
         run: |
-          APK=app/build/outputs/apk/debug/app-debug.apk
+          APK=app/build/outputs/apk/release/app-release.apk
           test -s "$APK"
           unzip -l "$APK" | grep -E "res/xml/widget_info.xml" || exit 1
           unzip -l "$APK" | grep -E "classes.dex" || exit 1
           echo "APK : $(stat -c%s "$APK") octets"
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          APKSIGNER=$(ls "$SDK"/build-tools/*/apksigner 2>/dev/null | head -1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK" | head -3
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: mineurs-widget-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/release/app-release.apk

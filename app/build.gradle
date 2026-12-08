@@ -1,6 +1,14 @@
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
 
+// Signature de production : sans une clé stable, aucune mise à jour ne peut s'installer par-dessus
+// l'ancienne version (Android refuse une signature différente). La clé vit hors du dépôt, et son
+// mot de passe n'est jamais écrit ici : il vient de l'environnement, ou d'un fichier en 600 pour
+// les compilations locales.
+def fichierMdp = new File(System.getProperty("user.home"), ".hermes/etat/mineurs-signature.mdp")
+def motDePasse = System.getenv("KEYSTORE_PASSWORD") ?: (fichierMdp.exists() ? fichierMdp.text.trim() : "")
+def magasin = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/release.keystore"
+
 android {
     namespace "com.silexperience.widgetmineurs"
     compileSdk 36
@@ -9,11 +17,28 @@ android {
         applicationId "com.silexperience.widgetmineurs"
         minSdk 26
         targetSdk 36
-        versionCode 11
-        versionName "3.3"
+        versionCode 12
+        versionName "3.4"
     }
+
+    signingConfigs {
+        release {
+            storeFile file(magasin)
+            storePassword motDePasse
+            keyAlias System.getenv("KEY_ALIAS") ?: "mineurs"
+            keyPassword System.getenv("KEY_PASSWORD") ?: motDePasse
+        }
+    }
+
     buildTypes {
-        release { minifyEnabled false }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+        debug {
+            // même clé qu'en release : un APK de test peut ainsi être remplacé par la version signée
+            signingConfig signingConfigs.release
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

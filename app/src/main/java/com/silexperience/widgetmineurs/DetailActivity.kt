@@ -197,6 +197,9 @@ class DetailActivity : Activity() {
                 .apply { marginEnd = Ui.dp(this@DetailActivity, 8f) })
         actions.addView(Ui.bouton(this, "↻ Actualiser") { relancerWidget(); charger(); toast("Actualisé") },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(Ui.bouton(this, "Mettre à jour", principal = true) { verifierMiseAJour(manuel = true) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginStart = Ui.dp(this@DetailActivity, 8f) })
         c.addView(actions)
         return c
     }
@@ -208,6 +211,38 @@ class DetailActivity : Activity() {
         boutonVeille.text = libelleVeille()
         toast(if (actif) "Veille activée — alerte si un mineur décroche" else "Veille désactivée")
         if (actif) demanderNotifications()
+    }
+
+    /**
+     * Mise à jour depuis la release GitHub. Rien ne s'installe sans un geste : on télécharge, puis
+     * on ouvre l'installeur système (Android impose sa propre confirmation).
+     */
+    private fun verifierMiseAJour(manuel: Boolean) {
+        if (manuel) toast("Recherche d'une nouvelle version…")
+        Thread {
+            val derniere = MiseAJour.derniere()
+            if (derniere == null || !MiseAJour.plusRécente(derniere.tag)) {
+                if (manuel) handler.post { toast("Tu es déjà sur la dernière version (" + BuildConfig.VERSION_NAME + ")") }
+                return@Thread
+            }
+            if (!manuel) {
+                handler.post { toast("Version " + derniere.tag + " disponible") }
+            }
+            val fichier = MiseAJour.telecharger(this, derniere)
+            handler.post {
+                if (fichier == null) {
+                    toast("Téléchargement impossible — ouvre la release sur GitHub")
+                    return@post
+                }
+                if (!MiseAJour.peutInstaller(this)) {
+                    toast("Autorise « installer des applis inconnues » pour Mineurs, puis relance")
+                    MiseAJour.demanderPermissionInstallation(this)
+                    return@post
+                }
+                val lance = MiseAJour.installer(this, fichier)
+                toast(if (lance) "Confirme l'installation de la " + derniere.tag else "Lanceur d'installation indisponible")
+            }
+        }.start()
     }
 
     private fun rechercher() {
@@ -241,6 +276,13 @@ class DetailActivity : Activity() {
         vivant = true
         boutonVeille.text = libelleVeille()
         handler.post(rafraichisseur)
+        // au plus une vérification de version toutes les 6 heures
+        val prefs = getSharedPreferences("widget_mineurs", MODE_PRIVATE)
+        val dernier = prefs.getLong("maj_verifiee", 0L)
+        if (System.currentTimeMillis() / 1000L - dernier > 6 * 3600) {
+            prefs.edit().putLong("maj_verifiee", System.currentTimeMillis() / 1000L).apply()
+            verifierMiseAJour(manuel = false)
+        }
     }
 
     override fun onPause() {

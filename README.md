@@ -215,6 +215,28 @@ cgminer du port 4028 ; le tuning passe par l'API du constructeur, qui exige mot 
 réinitialisation d'usine, et tout réglage au-delà des plafonds constructeur. Il n'y a pas de retour en
 arrière pour ces trois-là.
 
+## Mises à jour, sans magasin
+
+L'application vérifie la dernière **release GitHub** au lancement (au plus une fois toutes les
+6 heures) et propose le téléchargement ; le bouton « Mettre à jour » le fait à la demande. Android
+impose ensuite sa propre confirmation d'installation — c'est une action de la personne, pas une
+écriture silencieuse.
+
+Le point critique est la **signature**. Android refuse d'installer une mise à jour signée d'une autre
+clé : toutes les versions doivent donc porter la même. La clé de production (RSA 4096, 10 000 jours)
+vit **hors du dépôt**, son mot de passe dans un fichier en `600`, et la CI la reçoit par secrets
+(`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`). Empreinte du certificat :
+`EC:A3:5E:2A:8B:FB:52:75:C3:FA:11:83:4E:37:28:A3:73:26:10:49:E4:21:6A:E3:2A:5F:D8:18:95:9A:E8:D5`.
+
+```bash
+./gradlew assembleRelease     # APK signée, installable et remplaçable
+~/.cache/vh-tools/sdk/build-tools/35.0.0/apksigner verify --print-certs \
+  app/build/outputs/apk/release/app-release.apk
+```
+
+Si tu préfères déléguer les mises à jour : **Obtainium** sait suivre un dépôt GitHub et installer les
+nouvelles releases automatiquement, sans code de notre côté.
+
 ## Alerte hors du réseau local
 
 Le téléphone n'est pas toujours sur le Wi-Fi de la maison, alors que la machine qui fait tourner
