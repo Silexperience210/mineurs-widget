@@ -21,23 +21,27 @@ android {
         versionName "3.4"
     }
 
+    def clePresente = file(magasin).exists()
+
     signingConfigs {
         release {
-            storeFile file(magasin)
-            storePassword motDePasse
-            keyAlias System.getenv("KEY_ALIAS") ?: "mineurs"
-            keyPassword System.getenv("KEY_PASSWORD") ?: motDePasse
+            if (clePresente) {
+                storeFile file(magasin)
+                storePassword motDePasse
+                keyAlias System.getenv("KEY_ALIAS") ?: "mineurs"
+                keyPassword System.getenv("KEY_PASSWORD") ?: motDePasse
+            }
         }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
+            signingConfig clePresente ? signingConfigs.release : signingConfigs.debug
         }
         debug {
             // même clé qu'en release : un APK de test peut ainsi être remplacé par la version signée
-            signingConfig signingConfigs.release
+            signingConfig clePresente ? signingConfigs.release : signingConfigs.debug
         }
     }
     compileOptions {
