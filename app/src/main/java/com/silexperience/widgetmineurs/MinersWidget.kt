@@ -1,5 +1,6 @@
 package com.silexperience.widgetmineurs
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -42,12 +43,34 @@ class MinersWidget : AppWidgetProvider() {
             1 -> R.id.t1_best; 2 -> R.id.t2_best; 3 -> R.id.t3_best; else -> R.id.t4_best
         }
 
+        private const val PERIODE_REVEIL_MS = 5L * 60L * 1000L
         private val VERT = Color.parseColor("#22C55E")
         private val AMBRE = Color.parseColor("#F59E0B")
     }
 
+    /**
+     * Réveil auto-enchaîné : `updatePeriodMillis` ne descend pas sous 30 min, ce qui donne
+     * l'impression d'un widget figé. On programme donc un rafraîchissement toutes les 5 min, et
+     * chaque passage reprogramme le suivant. Doze peut l'espacer — jamais le garantir.
+     */
+    private fun programmerReveil(ctx: Context) {
+        val mgr = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = PendingIntent.getBroadcast(
+            ctx, 7,
+            Intent(ctx, MinersWidget::class.java).setAction(ACTION_REFRESH),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        try {
+            mgr.set(AlarmManager.ELAPSED_REALTIME,
+                android.os.SystemClock.elapsedRealtime() + PERIODE_REVEIL_MS, pi)
+        } catch (e: Exception) {
+            // refusé par certains constructeurs : le widget restera au rythme d'Android
+        }
+    }
+
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
         Surveillance.planifier(ctx)      // poser le widget arme la veille
+        programmerReveil(ctx)
         val cache = MinersApi.cached(ctx)
         for (id in ids) dessiner(ctx, mgr, id, cache)
         rafraichir(ctx, ids)
@@ -74,6 +97,7 @@ class MinersWidget : AppWidgetProvider() {
                 val aAfficher = json ?: MinersApi.cached(ctx)
                 for (id in ids) dessiner(ctx, mgr, id, aAfficher)
             } finally {
+                programmerReveil(ctx)     // le prochain réveil s'arme après chaque passage
                 attente.finish()
             }
         }.start()

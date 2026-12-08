@@ -215,6 +215,23 @@ cgminer du port 4028 ; le tuning passe par l'API du constructeur, qui exige mot 
 réinitialisation d'usine, et tout réglage au-delà des plafonds constructeur. Il n'y a pas de retour en
 arrière pour ces trois-là.
 
+## Alerte hors du réseau local
+
+Le téléphone n'est pas toujours sur le Wi-Fi de la maison, alors que la machine qui fait tourner
+l'agrégateur voit les mineurs en permanence. La veille vit donc des deux côtés :
+
+- **côté machine** (`scripts/veilleur_mineurs.py`, planifié toutes les 5 min) : lit le JSON de
+  l'agrégateur, applique les mêmes règles d'alerte et pousse un message **Telegram** — sans ouvrir un
+  seul port sur la box, donc valable depuis n'importe où. Anti-spam de 2 h par alerte, et un message
+  de rétablissement quand ça revient ;
+- **côté téléphone** (`Surveillance.kt`) : la notification Android, utile quand on est à la maison et
+  qu'on veut un signal immédiat.
+
+Pour **consulter les chiffres à distance** (et pas seulement recevoir les alertes), il faut un chemin
+réseau vers l'agrégateur : VPN WireGuard ou Tailscale côté box, jamais une redirection de port en
+clair. Le widget, lui, garde ses dernières valeurs connues avec l'âge du silence quand il ne peut pas
+joindre l'agrégateur.
+
 ## Permissions, et ce qu'elles servent
 
 | Permission | Pourquoi |
