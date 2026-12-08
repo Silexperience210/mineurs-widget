@@ -1,28 +1,37 @@
 package com.silexperience.widgetmineurs
 
 import android.app.Activity
-import android.graphics.Color
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
-import android.content.Intent
 import org.json.JSONObject
 
-/** Vue détaillée du parc : ouverte depuis le widget, rafraîchie toutes les 10 s tant qu'elle est visible. */
+/** Le tableau de bord : état du parc, jauge de loterie, alertes, accès au pilotage. */
 class DetailActivity : Activity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var corps: LinearLayout
-    private lateinit var header: TextView
+    private lateinit var total: TextView
+    private lateinit var sousTitre: TextView
+    private lateinit var piluleEtat: TextView
+    private lateinit var anneau: AnneauCharge
+    private lateinit var loterieTitre: TextView
+    private lateinit var loterieSous: TextView
+    private lateinit var jauge: JaugeLoterie
+    private lateinit var jaugeLegende: TextView
+    private lateinit var loteriePied: TextView
+    private lateinit var boutonVeille: TextView
     private var vivant = false
 
     private val rafraichisseur = object : Runnable {
@@ -37,133 +46,182 @@ class DetailActivity : Activity() {
         super.onCreate(etat)
         val racine = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#07090B"))
-            setPadding(36, 48, 36, 36)
+            setBackgroundColor(Ui.FOND)
+            setPadding(Ui.dp(this@DetailActivity, 18f), Ui.dp(this@DetailActivity, 32f),
+                       Ui.dp(this@DetailActivity, 18f), Ui.dp(this@DetailActivity, 24f))
         }
+        racine.addView(entete())
+        racine.addView(carteLoterie())
+        racine.addView(actionsRapides())
 
-        header = TextView(this).apply {
-            text = "Parc de mineurs"
-            setTextColor(Color.parseColor("#FF6A00"))
-            textSize = 22f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        }
-        racine.addView(header)
+        corps = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        racine.addView(corps)
+        racine.addView(piedDePage())
 
-        val sousTitre = TextView(this).apply {
-            text = "double-tap sur ↻ du widget ou reviens ici pour actualiser"
-            setTextColor(Color.parseColor("#5C6875"))
-            textSize = 11f
-        }
-        racine.addView(sousTitre)
-
-        // Ajout du widget : Android interdit de le poser à distance, mais le lanceur peut le
-        // demander (API 26+). Sans support, on explique le geste manuel.
-        val boutonWidget = Button(this).apply {
-            text = "➕  Ajouter le widget à l'écran d'accueil"
-            setOnClickListener { demanderAjoutWidget() }
-        }
-        racine.addView(boutonWidget, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 20 })
-
-        // Découverte : c'est ce qui remplace toute configuration manuelle chez un nouvel
-        // utilisateur. Balayage du /24 local, sondes cgminer (4028) et AxeOS (80).
-        val boutonScan = Button(this).apply {
-            text = "🔍  Rechercher mes mineurs sur le réseau"
-            setOnClickListener {
-                isEnabled = false
-                text = "Recherche…"
-                Thread {
-                    val trouve = Decouverte.scanner { fait ->
-                        handler.post { text = "Recherche… $fait/254" }
-                    }
-                    if (trouve.isNotEmpty()) Decouverte.enregistrer(this@DetailActivity, trouve)
-                    handler.post {
-                        isEnabled = true
-                        text = "🔍  Rechercher mes mineurs sur le réseau"
-                        toast(
-                            when {
-                                trouve.isEmpty() -> "Aucun mineur trouvé — même Wi-Fi ? câble/routeur ?"
-                                else -> "${trouve.size} mineur(s) trouvé(s)"
-                            }
-                        )
-                        relancerWidget()
-                        charger()
-                    }
-                }.start()
-            }
-        }
-        racine.addView(boutonScan)
-
-        // Veille : c'est elle qui prévient la nuit. Demande l'autorisation de notification
-        // au moment où on l'active, jamais au premier lancement sans explication.
-        val boutonPilotage = Button(this).apply {
-            text = "⚙  Pilotage et réglages fins"
-            setOnClickListener {
-                startActivity(Intent(this@DetailActivity, ControlesActivity::class.java))
-            }
-        }
-        racine.addView(boutonPilotage)
-
-        val boutonVeille = Button(this).apply {
-            text = if (Surveillance.actif(this@DetailActivity)) "⚡ Veille ACTIVE — désactiver"
-                   else "⚡ Activer la veille"
-            setOnClickListener {
-                val actif = !Surveillance.actif(this@DetailActivity)
-                Surveillance.basculer(this@DetailActivity, actif)
-                text = if (actif) "⚡ Veille ACTIVE — désactiver" else "⚡ Activer la veille"
-                toast(
-                    if (actif) "Veille activée : alerte si un mineur décroche (contrôle ~15 min)"
-                    else "Veille désactivée"
-                )
-                if (actif) demanderNotifications()
-            }
-        }
-        racine.addView(boutonVeille)
-
-        val boutonRefresh = Button(this).apply {
-            text = "↻  Actualiser le widget"
-            setOnClickListener {
-                relancerWidget()
-                toast("Widget actualisé")
-            }
-        }
-        racine.addView(boutonRefresh)
-
-        corps = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, 28, 0, 28)
-        }
-        racine.addView(corps, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        val ligneUrl = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val champ = EditText(this).apply {
-            setText(MinersApi.url(this@DetailActivity))
-            setTextColor(Color.parseColor("#E7EDF3"))
-            textSize = 12f
-            setSingleLine(true)
-            hint = "facultatif : " + MinersApi.EXEMPLE_URL
-            setHintTextColor(Color.parseColor("#5C6875"))
-        }
-        ligneUrl.addView(champ, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val bouton = Button(this).apply {
-            text = "OK"
-            setOnClickListener {
-                MinersApi.setUrl(this@DetailActivity, champ.text.toString())
-                relancerWidget()
-                charger()
-                toast("Adresse enregistrée — widget actualisé")
-            }
-        }
-        ligneUrl.addView(bouton)
-        racine.addView(ligneUrl)
-
-        setContentView(ScrollView(this).apply { addView(racine) })
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(Ui.FOND)
+            addView(racine)
+        })
         Surveillance.planifier(this)
-        demanderNotifications()
     }
 
-    /** Android 13+ : sans cette autorisation, la veille tourne mais ne peut rien afficher. */
+    // ── entête ──────────────────────────────────────────────────────────
+    private fun entete(): LinearLayout {
+        val l = Ui.ligne(this)
+        val gauche = Ui.colonne(this)
+        gauche.addView(Ui.etiquette(this, "Parc de mineurs"))
+        total = Ui.valeur(this, "—", 34f, Ui.TEXTE)
+        gauche.addView(total, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = Ui.dp(this@DetailActivity, 8f) })
+        sousTitre = Ui.texte(this, "…", 11f, Ui.TEXTE_3)
+        gauche.addView(sousTitre, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = Ui.dp(this@DetailActivity, 4f) })
+        l.addView(gauche, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val droite = Ui.colonne(this)
+        droite.gravity = Gravity.END
+        piluleEtat = Ui.pilule(this, "—/—", Ui.TEXTE_2)
+        droite.addView(piluleEtat, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { gravity = Gravity.END })
+        anneau = AnneauCharge(this).apply {
+            layoutParams = LinearLayout.LayoutParams(Ui.dp(this@DetailActivity, 44f), Ui.dp(this@DetailActivity, 44f))
+                .apply { gravity = Gravity.END; topMargin = Ui.dp(this@DetailActivity, 12f) }
+        }
+        droite.addView(anneau)
+        droite.addView(Ui.texte(this, "du débit attendu", 9f, Ui.TEXTE_3), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { gravity = Gravity.END; topMargin = Ui.dp(this@DetailActivity, 4f) })
+        l.addView(droite)
+        l.setPadding(0, 0, 0, Ui.dp(this@DetailActivity, 18f))
+        return l
+    }
+
+    // ── jauge de loterie ────────────────────────────────────────────────
+    private fun carteLoterie(): LinearLayout {
+        val c = Ui.colonne(this)
+        val tete = Ui.ligne(this)
+        tete.addView(Ui.etiquette(this, "Loterie · espérance d'un bloc"))
+        tete.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        tete.addView(Ui.pilule(this, "solo", Ui.ORANGE))
+        c.addView(tete)
+
+        loterieTitre = Ui.valeur(this, "—", 20f, Ui.ORANGE)
+        c.addView(loterieTitre, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = Ui.dp(this@DetailActivity, 10f) })
+
+        loterieSous = Ui.texte(this, "—", 12f, Ui.TEXTE_2)
+        c.addView(loterieSous, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = Ui.dp(this@DetailActivity, 3f) })
+
+        jauge = JaugeLoterie(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this@DetailActivity, 9f))
+                .apply { topMargin = Ui.dp(this@DetailActivity, 16f) }
+        }
+        c.addView(jauge)
+
+        jaugeLegende = Ui.texte(this, "échelle log · de ta première share à la difficulté réseau", 10f, Ui.TEXTE_3)
+        c.addView(jaugeLegende, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = Ui.dp(this@DetailActivity, 6f) })
+
+        loteriePied = Ui.texte(this, "—", 11f, Ui.TEXTE_3)
+        c.addView(loteriePied, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = Ui.dp(this@DetailActivity, 12f) })
+
+        return Ui.carteBoite(this, contenu = c)
+    }
+
+    // ── actions rapides ─────────────────────────────────────────────────
+    private fun actionsRapides(): LinearLayout {
+        val l = Ui.ligne(this)
+        boutonVeille = Ui.bouton(this, libelleVeille()) { basculerVeille() }
+        l.addView(boutonVeille, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            .apply { marginEnd = Ui.dp(this@DetailActivity, 8f) })
+        l.addView(Ui.bouton(this, "Rechercher") { rechercher() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginEnd = Ui.dp(this@DetailActivity, 8f) })
+        l.addView(Ui.bouton(this, "Pilotage", principal = true) {
+            startActivity(Intent(this@DetailActivity, PilotageActivity::class.java))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        l.setPadding(0, 0, 0, Ui.dp(this@DetailActivity, 18f))
+        return l
+    }
+
+    private fun libelleVeille(): String = if (Surveillance.actif(this)) "⚡ Veille active" else "Activer la veille"
+
+    private fun piedDePage(): LinearLayout {
+        val c = Ui.colonne(this)
+        c.setPadding(0, Ui.dp(this, 6f), 0, 0)
+        c.addView(Ui.separateur(this))
+
+        val l = Ui.ligne(this)
+        l.addView(Ui.etiquette(this, "Source"))
+        val champ = EditText(this).apply {
+            setText(MinersApi.url(this@DetailActivity))
+            hint = "facultatif : " + MinersApi.EXEMPLE_URL
+            setTextColor(Ui.TEXTE)
+            setHintTextColor(Ui.TEXTE_3)
+            textSize = 11.5f
+            setSingleLine(true)
+            typeface = Ui.mono(this@DetailActivity)
+            background = Ui.forme(this@DetailActivity, 8f, 0xFF10161D.toInt(), Ui.BORDURE)
+            setPadding(Ui.dp(this@DetailActivity, 10f), Ui.dp(this@DetailActivity, 9f),
+                       Ui.dp(this@DetailActivity, 10f), Ui.dp(this@DetailActivity, 9f))
+        }
+        l.addView(champ, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            .apply { marginStart = Ui.dp(this@DetailActivity, 10f) })
+        l.addView(Ui.bouton(this, "OK") {
+            MinersApi.setUrl(this@DetailActivity, champ.text.toString())
+            relancerWidget(); charger(); toast("Adresse enregistrée")
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { marginStart = Ui.dp(this@DetailActivity, 8f) })
+        c.addView(l)
+
+        c.addView(Ui.texte(this,
+            "MAX = meilleure share de la session (k = milliers, M = millions, G = milliards de difficulté). " +
+                "La difficulté réseau, elle, se compte en centaines de milliards de milliards.",
+            10f, Ui.TEXTE_3), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = Ui.dp(this@DetailActivity, 14f) })
+
+        val actions = Ui.ligne(this)
+        actions.setPadding(0, Ui.dp(this, 10f), 0, 0)
+        actions.addView(Ui.bouton(this, "Ajouter le widget") { demanderAjoutWidget() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginEnd = Ui.dp(this@DetailActivity, 8f) })
+        actions.addView(Ui.bouton(this, "↻ Actualiser") { relancerWidget(); charger(); toast("Actualisé") },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        c.addView(actions)
+        return c
+    }
+
+    // ── actions ─────────────────────────────────────────────────────────
+    private fun basculerVeille() {
+        val actif = !Surveillance.actif(this)
+        Surveillance.basculer(this, actif)
+        boutonVeille.text = libelleVeille()
+        toast(if (actif) "Veille activée — alerte si un mineur décroche" else "Veille désactivée")
+        if (actif) demanderNotifications()
+    }
+
+    private fun rechercher() {
+        toast("Recherche sur le réseau local…")
+        Thread {
+            val trouve = Decouverte.scanner()
+            if (trouve.isNotEmpty()) Decouverte.enregistrer(this, trouve)
+            handler.post {
+                toast(if (trouve.isEmpty()) "Aucun mineur trouvé" else "${trouve.size} mineur(s) trouvé(s)")
+                relancerWidget(); charger()
+            }
+        }.start()
+    }
+
     private fun demanderNotifications() {
         if (android.os.Build.VERSION.SDK_INT >= 33 && !Surveillance.notificationsAutorisees(this)) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -172,24 +230,16 @@ class DetailActivity : Activity() {
 
     private fun demanderAjoutWidget() {
         val mgr = AppWidgetManager.getInstance(this)
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
-            mgr.isRequestPinAppWidgetSupported
-        ) {
-            val fournisseur = ComponentName(this, MinersWidget::class.java)
-            val demande = mgr.requestPinAppWidget(fournisseur, null, null)
-            toast(if (demande) "Confirme l'ajout sur l'écran d'accueil" else "Appui long sur le bureau → Widgets → Mineurs")
-        } else {
-            toast("Appui long sur le bureau → Widgets → Mineurs")
-        }
-    }
-
-    private fun toast(msg: String) {
-        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && mgr.isRequestPinAppWidgetSupported) {
+            val ok = mgr.requestPinAppWidget(ComponentName(this, MinersWidget::class.java), null, null)
+            toast(if (ok) "Confirme l'ajout sur l'écran d'accueil" else "Appui long sur le bureau → Widgets → Mineurs")
+        } else toast("Appui long sur le bureau → Widgets → Mineurs")
     }
 
     override fun onResume() {
         super.onResume()
         vivant = true
+        boutonVeille.text = libelleVeille()
         handler.post(rafraichisseur)
     }
 
@@ -204,123 +254,185 @@ class DetailActivity : Activity() {
             val json = Collecte.obtenir(this)
             if (json != null) MinersApi.cache(this, json)
             val aAfficher = json ?: MinersApi.cached(this)
+            Controles.verifierRetourAuto(this, aAfficher ?: JSONObject())?.let { avis ->
+                handler.post { toast(avis) }
+            }
             val reseau = Reseau.obtenir(this, forcer = true)
-            handler.post { afficher(aAfficher, json == null, reseau) }
+            handler.post { afficher(aAfficher, reseau) }
         }.start()
     }
 
-    private fun afficher(json: JSONObject?, horsLigne: Boolean, reseau: Reseau.Chiffres?) {
+    private fun afficher(json: JSONObject?, reseau: Reseau.Chiffres?) {
         corps.removeAllViews()
         if (json == null) {
-            ajouter("Aucun mineur pour l'instant", "#EF4444", 15f, gras = true)
-            ajouter(
-                "Appuie sur « Rechercher mes mineurs » : le téléphone balaie le réseau local et " +
-                    "garde la liste. Un agrégateur n'est utile que pour l'historique long, il se " +
-                    "déclare dans le champ du bas.",
-                "#8A97A6", 12f
-            )
+            total.text = "—"
+            sousTitre.text = "aucun mineur connu"
+            piluleEtat.text = "HORS LIGNE"
+            piluleEtat.setTextColor(Ui.AMBRE)
+            anneau.ratio = 0.0
+            loterieTitre.text = "—"
+            loterieSous.text = "lance une recherche pour trouver ton parc"
+            loteriePied.text = ""
+            jauge.fraction = 0.0
+            val c = Ui.colonne(this)
+            c.addView(Ui.texte(this, "Aucune machine pour l'instant.", 13f, Ui.TEXTE))
+            c.addView(Ui.texte(this,
+                "Appuie sur « Rechercher » : le téléphone balaie le réseau local et garde la liste. " +
+                    "Un agrégateur n'est utile que pour l'historique long, il se déclare en bas.",
+                11.5f, Ui.TEXTE_3), LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = Ui.dp(this@DetailActivity, 6f) })
+            corps.addView(Ui.carteBoite(this, contenu = c))
             return
         }
+
+        val parc = json.optInt("parc", 0)
+        val enLigne = json.optInt("en_ligne", 0)
+        val totalThs = json.optDouble("total_ths", 0.0)
         val age = (System.currentTimeMillis() / 1000L) - json.optLong("genere", 0L)
-        ajouter(
-            "${MinersApi.deux(json.optDouble("total_ths", 0.0))} TH/s · " +
-                "${json.optInt("en_ligne")}/${json.optInt("parc")} en ligne · relevé ${MinersApi.age(age)}" +
-                if (horsLigne) " · API injoignable" else "",
-            "#E7EDF3", 13f, gras = true
-        )
-
-        // ── la jauge de loterie : ce que le solo mineur doit voir, sans flatterie ──
-        val total = json.optDouble("total_ths", 0.0)
-        val meilleure = run {
-            var v = 0.0
-            val arr2 = json.optJSONArray("mineurs")
-            if (arr2 != null) for (i in 0 until arr2.length())
-                arr2.optJSONObject(i)?.let { if (it.optDouble("best_session", 0.0) > v) v = it.optDouble("best_session", 0.0) }
-            v
-        }
-        if (reseau != null && reseau.difficulte > 0 && total > 0) {
-            val spb = Reseau.secondesParBloc(reseau.difficulte, total)
-            val chance = Reseau.chanceParAn(spb)
-            ajouter(
-                "⛏ LOTERIE — 1 bloc / " + Reseau.duree(spb) + " · " +
-                    String.format(java.util.Locale.FRANCE, "%.2f", chance) + " %/an · ≈" +
-                    MinersApi.entier(Reseau.satsParJour(spb)) + " sats/jour",
-                "#FF6A00", 13f, gras = true
-            )
-            val jackpot = if (reseau.prixUsd > 0)
-                "3,125 BTC ≈ " + MinersApi.entier(3.125 * reseau.prixUsd) + " $" else "3,125 BTC"
-            val f = Reseau.facteur(reseau.difficulte, meilleure)
-            ajouter(
-                "JACKPOT " + jackpot + " · ta meilleure share vaut 1/" +
-                    (if (f > 0) MinersApi.entier(f) else "—") + " de la difficulté réseau",
-                "#8A97A6", 12f
-            )
-            ajouter(
-                "difficulté " + MinersApi.entier(reseau.difficulte) + " · bloc " + reseau.hauteur +
-                    if (reseau.prixUsd > 0) " · BTC " + MinersApi.entier(reseau.prixUsd) + " $" else "",
-                "#5C6875", 11f
-            )
-            ajouter("", "#000000", 8f)
-        }
-
         val direct = json.optString("source", "") == "direct"
-        ajouter(
-            if (direct) {
-                val parc = Decouverte.charger(this).size
-                "Source : découverte directe du réseau ($parc machine(s) connue(s))"
-            } else {
-                "Source : agrégateur " + MinersApi.url(this)
-            },
-            "#5C6875", 11f
-        )
 
+        total.text = MinersApi.deux(totalThs) + " TH/s"
+        sousTitre.text = (if (age >= 0) MinersApi.age(age) else "") +
+            (if (direct) " · découverte directe" else " · agrégateur")
+        piluleEtat.text = "$enLigne/$parc en ligne"
+        piluleEtat.setTextColor(if (enLigne == parc && parc > 0) Ui.VERT else Ui.AMBRE)
+
+        var attendu = 0.0
+        var meilleure = 0.0
         val arr = json.optJSONArray("mineurs")
         if (arr != null) for (i in 0 until arr.length()) {
             val m = arr.optJSONObject(i) ?: continue
-            val online = m.optBoolean("online", false)
-            val titre = "${m.optString("nom")}   ${if (online) MinersApi.deux(m.optDouble("ths", 0.0)) + " TH/s" else "hors ligne"}"
-            ajouter(titre, if (online) "#FF6A00" else "#F59E0B", 15f, gras = true)
+            attendu += m.optDouble("attendu_ths", 0.0)
+            if (m.optDouble("best_session", 0.0) > meilleure) meilleure = m.optDouble("best_session", 0.0)
+        }
+        anneau.ratio = when {
+            attendu > 0.1 -> totalThs / attendu
+            parc > 0 -> enLigne.toDouble() / parc
+            else -> 0.0
+        }
+        anneau.libelle = MinersApi.entier(anneau.ratio * 100) + "%"
 
-            val souci = Dialogue.diagnostic(m)
-            if (souci != null) ajouter("⚠ " + souci, "#F59E0B", 12f, gras = true)
-            val lignes = mutableListOf<String>()
-            lignes.add("${m.optString("ip")} · ${m.optString("firmware", "?")}")
-            if (online) {
-                val t = m.optDouble("temp_c", 0.0)
-                val w = m.optDouble("watts", 0.0)
-                val att = m.optDouble("attendu_ths", 0.0)
-                lignes.add(
-                    buildString {
-                        append("shares ${m.optInt("acc")} acc / ${m.optInt("rej")} rej")
-                        if (m.has("hw")) append(" · ${m.optInt("hw")} err. matérielles")
-                        if (t > 0) append(" · ${MinersApi.entier(t)} °C")
-                        if (w > 0) append(" · ${MinersApi.entier(w)} W")
-                        if (att > 0) append(" · attendu ${MinersApi.deux(att)} TH/s")
-                    }
-                )
-                lignes.add(
-                    "best share session ${MinersApi.diff(m.optDouble("best_session", 0.0))}" +
-                        if (m.has("best_all")) " · record ${MinersApi.diff(m.optDouble("best_all", 0.0))}" else ""
-                )
-                val up = m.optLong("uptime_s", 0L)
-                if (up > 0) lignes.add("en marche depuis ${up / 3600} h ${(up % 3600) / 60} min")
-                val pool = m.optString("pool", "")
-                if (pool.isNotEmpty()) lignes.add("pool $pool")
-            }
-            for (l in lignes) ajouter(l, "#8A97A6", 12f)
-            ajouter("", "#000000", 8f)
+        if (reseau != null && reseau.difficulte > 0 && totalThs > 0) {
+            val spb = Reseau.secondesParBloc(reseau.difficulte, totalThs)
+            val chance = Reseau.chanceParAn(spb)
+            loterieTitre.text = "1 BLOC / " + Reseau.duree(spb)
+            loterieSous.text = String.format(java.util.Locale.FRANCE, "%.2f", chance) +
+                " % de chance par an · ≈" + MinersApi.entier(Reseau.satsParJour(spb)) + " sats/jour attendus"
+            val jackpot = if (reseau.prixUsd > 0)
+                "JACKPOT 3,125 BTC ≈ " + MinersApi.entier(3.125 * reseau.prixUsd) + " $"
+            else "JACKPOT 3,125 BTC"
+            val facteur = Reseau.facteur(reseau.difficulte, meilleure)
+            loteriePied.text = jackpot + "  ·  meilleure share = 1/" +
+                (if (facteur > 0) MinersApi.entier(facteur) else "—") + " de la difficulté"
+            jauge.fraction = if (meilleure > 0) {
+                val log = Math.log10(meilleure / reseau.difficulte)
+                ((log + 12.0) / 12.0).coerceIn(0.02, 1.0)
+            } else 0.0
+        } else {
+            loterieTitre.text = "RÉSEAU INCONNU"
+            loterieSous.text = "difficulté indisponible — pas de connexion Internet"
+            loteriePied.text = "meilleure share : " + MinersApi.diff(meilleure)
+            jauge.fraction = 0.0
+        }
+
+        if (arr != null) for (i in 0 until arr.length()) {
+            corps.addView(carteMachine(arr.optJSONObject(i) ?: continue, json.optJSONObject("historique")))
         }
     }
 
-    private fun ajouter(txt: String, couleur: String, taille: Float, gras: Boolean = false) {
-        val t = TextView(this).apply {
-            text = txt
-            setTextColor(Color.parseColor(couleur))
-            textSize = taille
-            if (gras) setTypeface(typeface, android.graphics.Typeface.BOLD)
-            gravity = Gravity.START
+    // ── carte d'une machine ─────────────────────────────────────────────
+    private fun carteMachine(m: JSONObject, historique: JSONObject?): LinearLayout {
+        val c = Ui.colonne(this)
+        val enLigne = m.optBoolean("online", false)
+        val nom = m.optString("nom", m.optString("id")).uppercase()
+
+        val tete = Ui.ligne(this)
+        tete.addView(Ui.point(this, Dialogue.teinte(m)))
+        tete.addView(Ui.valeur(this, nom, 12.5f, Ui.TEXTE, mono = false), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = Ui.dp(this@DetailActivity, 8f) })
+        tete.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        val souci = Dialogue.diagnostic(m)
+        tete.addView(Ui.pilule(this, if (souci == null && enLigne) "ok" else if (!enLigne) "muet" else "à voir",
+            if (souci == null && enLigne) Ui.VERT else Ui.AMBRE))
+        c.addView(tete)
+
+        val chiffres = Ui.ligne(this)
+        chiffres.setPadding(0, Ui.dp(this, 12f), 0, 0)
+        chiffres.addView(Ui.valeur(this, MinersApi.deux(m.optDouble("ths", 0.0)), 24f,
+            if (enLigne) Ui.TEXTE else Ui.TEXTE_3))
+        chiffres.addView(Ui.texte(this, " TH/s", 11f, Ui.TEXTE_3), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = Ui.dp(this@DetailActivity, 5f) })
+        chiffres.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        chiffres.addView(Ui.pilule(this, "MAX " + MinersApi.diff(m.optDouble("best_session", 0.0)),
+            if (m.optDouble("best_session", 0.0) >= 1e9) Ui.ORANGE else Ui.TEXTE_2))
+        c.addView(chiffres)
+
+        val mesures = Ui.ligne(this)
+        mesures.setPadding(0, Ui.dp(this, 14f), 0, 0)
+        fun mesure(cle: String, valeur: String) {
+            val b = Ui.colonne(this)
+            b.addView(Ui.etiquette(this, cle))
+            b.addView(Ui.valeur(this, valeur, 12f, Ui.TEXTE_2), LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = Ui.dp(this@DetailActivity, 4f) })
+            mesures.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        corps.addView(t)
+        mesure("acceptées", m.optInt("acc").toString())
+        mesure("rejetées", m.optInt("rej").toString())
+        val t = m.optDouble("temp_c", 0.0)
+        mesure("temp.", if (t > 0) MinersApi.entier(t) + " °C" else "—")
+        val w = m.optDouble("watts", 0.0)
+        mesure("puissance", if (w > 0) MinersApi.entier(w) + " W" else "—")
+        mesure("erreurs", if (m.has("hw")) m.optInt("hw").toString() else "—")
+        c.addView(mesures)
+
+        // le pool sur sa propre ligne : une colonne de 5 est trop étroite pour un nom de domaine
+        val lignePool = Ui.ligne(this)
+        lignePool.setPadding(0, Ui.dp(this, 10f), 0, 0)
+        lignePool.addView(Ui.etiquette(this, "pool"), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val nomPool = Ui.texte(this, m.optString("pool", "—").ifBlank { "—" }, 11f, Ui.TEXTE_2)
+        nomPool.maxLines = 1
+        nomPool.ellipsize = android.text.TextUtils.TruncateAt.END
+        lignePool.addView(nomPool, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            .apply { marginStart = Ui.dp(this@DetailActivity, 10f) })
+        c.addView(lignePool)
+
+        val serie = ArrayList<Double>()
+        historique?.optJSONArray(m.optString("id"))?.let { h ->
+            for (k in 0 until h.length()) serie.add(h.optDouble(k, 0.0))
+        }
+        c.addView(ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this@DetailActivity, 32f))
+                .apply { topMargin = Ui.dp(this@DetailActivity, 14f) }
+            scaleType = ImageView.ScaleType.FIT_XY
+            setImageBitmap(Effets.courbe(this@DetailActivity, serie, enLigne && m.optDouble("ths", 0.0) > 0.0))
+        })
+
+        if (souci != null) {
+            c.addView(Ui.texte(this, "⚠ " + souci, 11.5f, Ui.AMBRE), LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = Ui.dp(this@DetailActivity, 10f) })
+        }
+
+        val versPilotage = {
+            startActivity(Intent(this@DetailActivity, PilotageActivity::class.java)
+                .putExtra("machine", m.optString("id"))
+                .putExtra("ip", m.optString("ip")))
+        }
+        tete.addView(Ui.valeur(this, "›", 18f, Ui.TEXTE_3), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = Ui.dp(this@DetailActivity, 8f) })
+        c.isClickable = true
+        // retour visuel au toucher, sans écraser le fond de la carte
+        c.background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x1FFFFFFF), null, null)
+        c.setOnClickListener { versPilotage() }
+
+        return Ui.carteBoite(this, contenu = c)
     }
 
     private fun relancerWidget() {
@@ -329,5 +441,9 @@ class DetailActivity : Activity() {
         if (ids.isNotEmpty()) sendBroadcast(
             Intent(this, MinersWidget::class.java).setAction(MinersWidget.ACTION_REFRESH)
         )
+    }
+
+    private fun toast(msg: String) {
+        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
     }
 }

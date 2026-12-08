@@ -3,6 +3,12 @@
 Un widget d'écran d'accueil **Android** qui affiche en un coup d'œil l'état de plusieurs mineurs
 Bitcoin qui ne parlent pas la même langue : Antminer (Braiins OS, Vnish), Bitaxe, NerdQAxe, Octaxe…
 
+L'application elle-même, sur un parc de quatre machines (données réelles) :
+
+| Tableau de bord | Pilotage |
+|---|---|
+| ![Tableau de bord](docs/ecran-tableau-de-bord.png) | ![Pilotage](docs/ecran-pilotage.png) |
+
 Capture réelle, widget 4 × 4 sur l'écran d'accueil (quatre machines : Antminer S19 Pro sous
 Braiins OS, Antminer S19 sous Vnish, NerdQAxe++, Bitaxe BM1368) :
 
@@ -15,6 +21,14 @@ Braiins OS, Antminer S19 sous Vnish, NerdQAxe++, Bitaxe BM1368) :
 
 > La maquette d'origine, qui a servi à valider la mise en page avant de coder, est dans
 > `docs/apercu-widget.jpg`.
+
+## Une seule surface de design
+
+L'app n'utilise aucun composant par défaut d'Android : tout est construit dans `Ui.kt` — jetons de
+couleur, échelle typographique, cartes, pilules, boutons à états, séparateurs, jauges dessinées en
+`Canvas` — pour que les deux écrans se ressemblent. Toujours zéro dépendance : les formes sont des
+`GradientDrawable` et les retours au toucher des `RippleDrawable`, ce qui donne un rendu Material
+sans androidx.
 
 ## Le problème résolu
 

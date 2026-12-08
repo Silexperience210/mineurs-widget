@@ -56,7 +56,9 @@ object MinersApi {
     // ── formatage ────────────────────────────────────────────────────────
     fun deux(v: Double): String = String.format(Locale.FRANCE, "%.2f", v)
 
-    fun entier(v: Double): String = String.format(Locale.FRANCE, "%.0f", v)
+    /** 148628 → « 148 628 » : les grands nombres restent lisibles. */
+    fun entier(v: Double): String =
+        String.format(Locale.FRANCE, "%,.0f", v).replace('\u00A0', ' ').replace('\u202F', ' ')
 
     /** 592650 → « 593 k » · 68343854 → « 68,3 M » · 1.48e9 → « 1,48 G » */
     fun diff(v: Double): String {

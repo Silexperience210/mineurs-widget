@@ -245,7 +245,7 @@ class MinersWidget : AppWidgetProvider() {
                 val machine = arrIds?.optJSONObject(rang - 1) ?: continue
                 val versPilotage = PendingIntent.getActivity(
                     ctx, 100 + rang,
-                    Intent(ctx, ControlesActivity::class.java)
+                    Intent(ctx, PilotageActivity::class.java)
                         .putExtra("machine", machine.optString("id"))
                         .putExtra("ip", machine.optString("ip")),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
