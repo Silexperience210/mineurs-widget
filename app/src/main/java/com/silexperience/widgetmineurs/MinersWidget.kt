@@ -213,7 +213,17 @@ class MinersWidget : AppWidgetProvider() {
         )
         v.setOnClickPendingIntent(R.id.btn_refresh, refresh)
 
-        mgr.updateAppWidget(widgetId, v)
+        try {
+            mgr.updateAppWidget(widgetId, v)
+        } catch (e: Throwable) {
+            // une mise en page refusée par le launcher ne doit pas condamner le widget :
+            // on retombe sur un rendu minimal, qui n'utilise que du texte.
+            val secours = RemoteViews(ctx.packageName, R.layout.widget_miners)
+            secours.setTextViewText(R.id.total_ths, "—")
+            secours.setTextViewText(R.id.online_txt, "erreur d'affichage")
+            secours.setTextViewText(R.id.foot_txt, e.javaClass.simpleName)
+            try { mgr.updateAppWidget(widgetId, secours) } catch (e2: Throwable) { }
+        }
     }
 
     private fun silence(secondes: Int): String = when {
