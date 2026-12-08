@@ -1,0 +1,141 @@
+# Mineurs — widget Android pour un parc de minage hétérogène
+
+Un widget d'écran d'accueil **Android** qui affiche en un coup d'œil l'état de plusieurs mineurs
+Bitcoin qui ne parlent pas la même langue : Antminer (Braiins OS, Vnish), Bitaxe, NerdQAxe, Octaxe…
+
+![Aperçu du widget](docs/apercu-widget.jpg)
+
+> **EN** — A native Android home-screen widget for a mixed Bitcoin mining fleet (Antminer/Braiins/Vnish,
+> Bitaxe/NerdQAxe/AxeOS). One LAN aggregator normalises the four different hashrate units, the widget
+> reads a single JSON. Kotlin, no third-party dependency, MIT.
+
+## Le problème résolu
+
+Un parc de minage à la maison finit toujours par être hétérogène. Chaque firmware expose ses chiffres
+différemment — et surtout **dans des unités différentes**, ce qui est la première cause de tableau de
+bord faux :
+
+| Firmware | Où | Champ de débit | Unité réelle | Conversion |
+|---|---|---|---|---|
+| Braiins OS (BOSer) | API cgminer `:4028` | `MHS 5s` | MH/s | ÷ 10⁶ → TH/s |
+| Vnish | API cgminer `:4028` | `GHS 5s` | GH/s | ÷ 10³ → TH/s |
+| AxeOS (Bitaxe, NerdQAxe) | REST `/api/system/info` | `hashRate` | GH/s | ÷ 10³ → TH/s |
+| *(stock Bitmain)* | API cgminer `:4028` | `GHS 5s` / `MHS av` | variable | selon le champ |
+
+Et les **best shares** ne veulent pas dire la même chose : `Best Share` chez cgminer est celle **de la
+session**, alors qu'AxeOS publie deux valeurs — `bestDiff` (record absolu) et `bestSessionDiff`
+(session). Prendre l'une pour l'autre donne un chiffre dix fois faux.
+
+Ce dépôt règle ça une fois pour toutes : **un agrégateur** côté serveur normalise, **un widget** côté
+téléphone affiche.
+
+## Ce qu'on voit dans le widget
+
+- **Total du parc** en TH/s, avec `4/4 en ligne` et l'âge du dernier relevé
+- **Une tuile par machine** : débit, shares acceptées / rejetées, température, consommation quand le
+  firmware la publie
+- **Mini-courbe** du débit (30 dernières minutes, dessinée depuis l'historique réel)
+- **Best share de session** par machine, et la meilleure du parc en pied
+- **Machine muette** : ses dernières valeurs connues restent affichées, **grisées**, avec l'âge du
+  silence (« muet depuis 12 min ») — on distingue « ça mine moins » de « je ne l'entends plus »
+- Bouton **↻** pour rafraîchir à la demande, appui sur le widget pour le détail complet
+
+## Architecture
+
+```
+   ┌──────────────┐   :4028 (cgminer)   ┌────────────────────┐        ┌──────────────────┐
+   │ Antminer .50 │────────────────────▶│                    │        │  Téléphone       │
+   ├──────────────┤                     │  agrégateur (LAN)  │  JSON  │  widget Android  │
+   │ Antminer .51 │────────────────────▶│  mineurs_api.py    │───────▶│  (RemoteViews)   │
+   ├──────────────┤   :80 (AxeOS REST)  │  port 8792         │        └──────────────────┘
+   │ Bitaxe   .52 │────────────────────▶│  normalise unités  │
+   ├──────────────┤                     │  garde 30 min      │
+   │ NerdQAxe .53 │────────────────────▶│  d'historique      │
+   └──────────────┘                     └────────────────────┘
+```
+
+L'agrégateur est en **bibliothèque standard Python** (aucune dépendance), en lecture seule sur les
+mineurs, et n'écoute que sur le LAN.
+
+## Installation
+
+### 1. L'agrégateur (sur la machine qui voit les mineurs)
+
+```bash
+cp aggregator/mineurs.config.exemple.json aggregator/mineurs.config.json
+# éditer les id / nom / type / ip / port de votre parc
+python3 aggregator/mineurs_api.py          # écoute sur :8792
+curl http://127.0.0.1:8792/miners.json     # doit renvoyer votre parc
+```
+
+Variables d'environnement : `MINEURS_CONFIG` (chemin du fichier de config), `MINEURS_PORT`
+(par défaut 8792).
+
+### 2. L'application (sur le téléphone)
+
+```bash
+export JAVA_HOME=/chemin/vers/jdk21        # JDK 17 ou 21
+./gradlew assembleDebug                    # app/build/outputs/apk/debug/app-debug.apk
+```
+
+Installer l'APK, l'ouvrir une fois, puis **« ➕ Ajouter le widget à l'écran d'accueil »** — ou appui
+long sur le bureau → Widgets → **Mineurs**. Redimensionner en **4 × 4** pour que les quatre tuiles et
+leurs courbes respirent.
+
+L'adresse de l'agrégateur se règle dans l'app (champ en bas), par défaut
+`http://192.168.1.10:8792/miners.json` (adresse de votre agrégateur — à saisir dans l'app).
+
+## Contrat de l'API
+
+`GET /miners.json`
+
+```json
+{
+  "genere": 1796713165,
+  "total_ths": 39.61,
+  "total_watts": 230.0,
+  "en_ligne": 4,
+  "parc": 4,
+  "mineurs": [
+    {
+      "id": "bitaxe", "nom": "Bitaxe BM1368", "ip": "192.168.1.53",
+      "online": true, "ths": 3.46, "temp_c": 43.0, "watts": 108.5,
+      "acc": 214, "rej": 0, "best_session": 592650, "best_all": 33990000000,
+      "attendu_ths": 4.02, "uptime_s": 6854,
+      "firmware": "2.9.0", "pool": "pool.exemple.org", "vu_s": 0
+    }
+  ],
+  "historique": { "bitaxe": [3.4, 3.46, 3.51] }
+}
+```
+
+`vu_s` = secondes depuis le dernier relevé réussi (0 = à l'instant) ; il sert à afficher l'âge du
+silence d'une machine muette.
+
+## Ce que ce dépôt ne fait pas
+
+- **Il n'écrit rien sur les mineurs** : lecture seule, aucun réglage de fréquence, de tension ou de pool.
+- **La puissance des Antminer n'est pas lue** : ni Braiins OS ni Vnish ne publient de watts sur le port
+  4028 (`chain_consumption` reste à 0 même quand la consommation est réelle). Les watts affichés sont
+  ceux des AxeOS, qui les mesurent vraiment. Pour les Antminer il faut une prise connectée.
+- **Le rafraîchissement automatique d'un widget Android est plafonné à 30 minutes** par le système
+  (`updatePeriodMillis`). Le bouton ↻ donne l'instantané. Un temps réel permanent exigerait un service
+  de premier plan, avec une notification fixe et son coût en batterie.
+- **Rien n'est exposé sur Internet** : l'agrégateur est fait pour le LAN. Pour un accès distant, passez
+  par un tunnel et une authentification, pas par une redirection de port.
+
+## Compatibilité testée
+
+| Machine | Firmware | Ce qui est lu |
+|---|---|---|
+| Antminer S19 Pro | Braiins OS (BOSer) | débit, shares, best share — **ni température ni watts** |
+| Antminer S19 | Vnish 1.2.6 | débit, shares, températures par puce, ventilateurs |
+| NerdQAxe++ | AxeOS v1.1.3 | débit, températures, watts, best share |
+| Bitaxe BM1368 | AxeOS 2.9.0-TCH | débit, températures, watts, ventilateur, best share |
+
+Le parseur cgminer lit **toutes** les entrées de `STATS` : Vnish met ses métadonnées dans `STATS[0]`
+et ses températures dans `STATS[1]`, donc ne lire que la première rend « aucune sonde ».
+
+## Licence
+
+MIT — voir [LICENSE](LICENSE).

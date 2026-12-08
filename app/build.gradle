@@ -1,0 +1,24 @@
+apply plugin: 'com.android.application'
+apply plugin: 'kotlin-android'
+
+android {
+    namespace "com.silexperience.widgetmineurs"
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "com.silexperience.widgetmineurs"
+        minSdk 26
+        targetSdk 36
+        versionCode 4
+        versionName "1.3"
+    }
+    buildTypes {
+        release { minifyEnabled false }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    buildFeatures { buildConfig true }
+}

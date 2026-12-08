@@ -1,0 +1,80 @@
+package com.silexperience.widgetmineurs
+
+import android.content.Context
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+
+/** Accès à l'agrégateur des mineurs (LAN) + petit cache local pour afficher sans réseau. */
+object MinersApi {
+
+    const val DEFAULT_URL = "http://192.168.1.10:8792/miners.json"
+    private const val PREFS = "widget_mineurs"
+    private const val CLE_URL = "url"
+    private const val CLE_CACHE = "cache"
+
+    fun url(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_URL, DEFAULT_URL)
+            ?: DEFAULT_URL
+
+    fun setUrl(ctx: Context, u: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(CLE_URL, u.trim()).apply()
+    }
+
+    fun cache(ctx: Context, json: JSONObject) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(CLE_CACHE, json.toString()).apply()
+    }
+
+    fun cached(ctx: Context): JSONObject? = try {
+        val s = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_CACHE, null)
+        if (s.isNullOrBlank()) null else JSONObject(s)
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Requête bloquante — à appeler hors du fil principal. */
+    fun fetch(ctx: Context, timeoutMs: Int = 5000): JSONObject? = try {
+        val c = URL(url(ctx)).openConnection() as HttpURLConnection
+        c.connectTimeout = timeoutMs
+        c.readTimeout = timeoutMs
+        c.requestMethod = "GET"
+        val body = c.inputStream.bufferedReader().use { it.readText() }
+        c.disconnect()
+        JSONObject(body)
+    } catch (e: Exception) {
+        null
+    }
+
+    // ── formatage ────────────────────────────────────────────────────────
+    fun deux(v: Double): String = String.format(Locale.FRANCE, "%.2f", v)
+
+    fun entier(v: Double): String = String.format(Locale.FRANCE, "%.0f", v)
+
+    /** 592650 → « 593 k » · 68343854 → « 68,3 M » · 1.48e9 → « 1,48 G » */
+    fun diff(v: Double): String {
+        if (v <= 0.0) return "—"
+        val u = listOf(1e12 to "T", 1e9 to "G", 1e6 to "M", 1e3 to "k")
+        for ((seuil, suffixe) in u) {
+            if (v >= seuil) {
+                val x = v / seuil
+                val txt = if (x >= 100) String.format(Locale.FRANCE, "%.0f", x)
+                else if (x >= 10) String.format(Locale.FRANCE, "%.1f", x)
+                else String.format(Locale.FRANCE, "%.2f", x)
+                return "$txt $suffixe"
+            }
+        }
+        return entier(v)
+    }
+
+    fun age(secondes: Long): String = when {
+        secondes < 90 -> "il y a ${secondes}s"
+        secondes < 5400 -> "il y a ${secondes / 60} min"
+        secondes < 172800 -> "il y a ${secondes / 3600} h"
+        else -> "il y a ${secondes / 86400} j"
+    }
+
+    /** Délai de silence à partir duquel une machine est « muette » (3 relevés manqués). */
+    const val SILENCE_S = 90L
+}

@@ -1,0 +1,9 @@
+{
+  "_commentaire": "Copier ce fichier en mineurs.config.json (gitignoré) et mettre les adresses de votre parc.",
+  "mineurs": [
+    { "id": "s19pro",   "nom": "S19 Pro",       "type": "cgminer", "ip": "192.168.1.50", "port": 4028 },
+    { "id": "s19_88",   "nom": "S19 88 TH",     "type": "cgminer", "ip": "192.168.1.51", "port": 4028 },
+    { "id": "nerdqaxe", "nom": "NerdQAxe++",    "type": "axeos",   "ip": "192.168.1.52", "port": 80 },
+    { "id": "bitaxe",   "nom": "Bitaxe BM1368", "type": "axeos",   "ip": "192.168.1.53", "port": 80 }
+  ]
+}

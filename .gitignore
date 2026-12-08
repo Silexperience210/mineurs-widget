@@ -1,0 +1,20 @@
+# Build
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures-erreur/
+
+# Artefacts
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Configuration locale (contient les IP du parc : jamais publiée)
+aggregator/mineurs.config.json
+aggregator/etat/
+*.log
+.DS_Store
