@@ -56,18 +56,27 @@ jobs:
           KEY_ALIAS: ${{ env.KS_ALIAS }}
         run: ./gradlew assembleRelease --no-daemon --stacktrace
 
+      # Un build RELEASE renomme les fichiers de ressources (res/0T.xml…) : chercher
+      # « res/xml/widget_info.xml » dans le zip ne prouve donc rien. On contrôle la déclaration du
+      # widget dans le manifeste compilé et l'existence de la ressource, par leurs identifiants.
       - name: Vérification de l'artefact
         run: |
+          set -e
           APK=app/build/outputs/apk/release/app-release.apk
           test -s "$APK"
-          unzip -l "$APK" | grep -E "res/xml/widget_info.xml" || exit 1
-          unzip -l "$APK" | grep -E "classes.dex" || exit 1
-          echo "APK : $(stat -c%s "$APK") octets"
           SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          AAPT2=$(ls "$SDK"/build-tools/*/aapt2 2>/dev/null | head -1)
+          "$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml | grep -q "android.appwidget.provider"
+          echo "fournisseur de widget déclaré ✔"
+          "$AAPT2" dump resources "$APK" | grep -q "xml/widget_info"
+          echo "ressource widget_info présente ✔"
+          unzip -Z1 "$APK" | grep -q "classes.*\.dex"
+          echo "code compilé présent ✔"
+          "$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml | grep -q "FournisseurApk"
+          echo "fournisseur de fichiers (mise à jour) déclaré ✔"
+          echo "APK : $(stat -c%s "$APK") octets"
           APKSIGNER=$(ls "$SDK"/build-tools/*/apksigner 2>/dev/null | head -1)
-          if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs "$APK" | head -3
-          fi
+          "$APKSIGNER" verify --print-certs "$APK" | head -3
 
       - uses: actions/upload-artifact@v4
         with:
