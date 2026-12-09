@@ -66,11 +66,31 @@ object Controles {
         return Dialogue.socketCgminer(ip, 4028, corps.toString())
     }
 
+    /**
+     * Lit le STATUS d'une réponse cgminer. « S » = succès ; tout le reste est un refus.
+     * Mesuré : Braiins OS (BOSer) et Vnish renvoient « E · Invalid command » à toute écriture sur le
+     * port 4028 — `restart`, `switchpool`, et même `privileged`. Sans ce contrôle, l'app annonçait un
+     * succès alors que la machine n'avait rien fait.
+     */
+    private fun refusCgminer(d: JSONObject?): String? {
+        if (d == null) return "injoignable"
+        val st = d.optJSONArray("STATUS")?.optJSONObject(0) ?: return "réponse illisible"
+        return if (st.optString("STATUS") == "S") null else st.optString("Msg", "refusé")
+    }
+
+    private const val AIDE_ANTMINER =
+        "ce firmware n'accepte pas d'écriture sur le port 4028 — passe par son interface web " +
+            "(Braiins : Miner → Restart ; Vnish : Mining → Restart)"
+
     fun redemarrerCgminer(ctx: Context, ip: String): Resultat {
         if (!modeReel(ctx)) return Resultat(true, "à blanc — restart non envoyé", "{\"command\":\"restart\"}")
         val d = Dialogue.socketCgminer(ip, 4028, "{\"command\":\"restart\"}")
-        return if (d != null) Resultat(true, "restart envoyé (" + d.optJSONArray("STATUS")?.optJSONObject(0)?.optString("Msg", "") + ")")
-        else Resultat(false, "injoignable ($ip)")
+        val refus = refusCgminer(d)
+        return when {
+            refus == null -> Resultat(true, "redémarrage accepté par la machine")
+            refus.contains("Invalid command", true) -> Resultat(false, "non pris en charge : " + AIDE_ANTMINER)
+            else -> Resultat(false, "refusé : $refus")
+        }
     }
 
     /** Bascule de pool. AxeOS : échange principal et secours. cgminer : `switchpool` vers le pool 1. */
@@ -101,10 +121,14 @@ object Controles {
         // cgminer : switchpool est une écriture immédiate côté firmware
         if (!modeReel(ctx)) return Resultat(true, "à blanc — switchpool non envoyé", "{\"command\":\"switchpool\",\"parameter\":\"1\"}")
         val d = Dialogue.socketCgminer(ip, 4028, "{\"command\":\"switchpool\",\"parameter\":\"1\"}")
-        val msg = d?.optJSONArray("STATUS")?.optJSONObject(0)?.optString("Msg", "") ?: ""
-        val ok = msg.contains("success", true)
+        val refus = refusCgminer(d)
+        if (refus != null) {
+            return if (refus.contains("Invalid command", true))
+                Resultat(false, "non pris en charge : " + AIDE_ANTMINER)
+            else Resultat(false, "refusé : $refus")
+        }
         journaliser(ctx, "POOL BASCULÉ " + machine.optString("nom"), "pool 0", "pool 1")
-        return if (ok) Resultat(true, "basculé : $msg") else Resultat(false, "refusé : ${msg.take(80)}")
+        return Resultat(true, "pool de secours activé")
     }
 
     // ── réglages fins AxeOS, avec caps et retour arrière ────────────────
