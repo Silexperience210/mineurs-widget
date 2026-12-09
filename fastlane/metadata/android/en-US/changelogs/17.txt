@@ -1,0 +1,2 @@
+4.2
+• Content no longer drawn under the Android status and navigation bars (Android 15 edge-to-edge); keyboard aware

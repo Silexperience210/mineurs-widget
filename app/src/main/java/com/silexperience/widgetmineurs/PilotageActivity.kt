@@ -81,6 +81,7 @@ class PilotageActivity : Activity() {
             setBackgroundColor(Ui.FOND)
             addView(racine)
         })
+        Ui.bordABord((findViewById<android.view.ViewGroup>(android.R.id.content)).getChildAt(0))
         window.decorView.post { Tr.arbre(window.decorView) }
         majMode()
     }

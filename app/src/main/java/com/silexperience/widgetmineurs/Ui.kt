@@ -205,6 +205,29 @@ object Ui {
     }
 
     fun ellipsize(t: TextView): TextView = t.apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 }
+
+    /**
+     * Android 15 impose l'affichage bord à bord (targetSdk 35+) : sans ces marges, le contenu passe
+     * SOUS la barre d'état (l'horloge s'imprimait sur un débit : « 10:23,84 TH/s ») et sous la barre de
+     * navigation (boutons du bas inaccessibles). Le clavier compte aussi, pour le champ « Source ».
+     */
+    fun bordABord(v: android.view.View) {
+        if (v is android.view.ViewGroup) v.clipToPadding = false
+        v.setOnApplyWindowInsetsListener { vue, ins ->
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                val barres = ins.getInsets(android.view.WindowInsets.Type.systemBars() or
+                    android.view.WindowInsets.Type.displayCutout())
+                val clavier = ins.getInsets(android.view.WindowInsets.Type.ime())
+                vue.setPadding(barres.left, barres.top, barres.right, maxOf(barres.bottom, clavier.bottom))
+            } else {
+                @Suppress("DEPRECATION")
+                vue.setPadding(ins.systemWindowInsetLeft, ins.systemWindowInsetTop,
+                    ins.systemWindowInsetRight, ins.systemWindowInsetBottom)
+            }
+            ins
+        }
+        v.requestApplyInsets()
+    }
 }
 
 /**

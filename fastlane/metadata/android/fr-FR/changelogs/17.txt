@@ -1,0 +1,2 @@
+4.2
+• Boutons du bas et haut de l'écran ne passent plus sous les barres Android (affichage bord à bord d'Android 15) ; clavier pris en compte
