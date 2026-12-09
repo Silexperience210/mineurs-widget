@@ -17,8 +17,8 @@ android {
         applicationId "com.silexperience.widgetmineurs"
         minSdk 26
         targetSdk 36
-        versionCode 12
-        versionName "3.4"
+        versionCode 13
+        versionName "3.5"
     }
 
     def clePresente = file(magasin).exists()

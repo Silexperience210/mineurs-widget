@@ -46,7 +46,22 @@ object Http {
                 if (donnees.isNotEmpty()) write(donnees)
                 flush()
             }
-            val brut = s.getInputStream().readBytes()
+            // Certaines cartes (ESP32 d'AxeOS) ne ferment jamais la connexion : une lecture qui
+            // attend la fin du flux expire alors que la réponse est déjà complète. On garde donc
+            // les octets reçus au lieu de tout jeter.
+            val cumul = java.io.ByteArrayOutputStream()
+            try {
+                val tampon = ByteArray(8192)
+                while (true) {
+                    val n = s.getInputStream().read(tampon)
+                    if (n <= 0) break
+                    cumul.write(tampon, 0, n)
+                }
+            } catch (e: java.net.SocketTimeoutException) {
+                // réponse probablement complète : on continue avec ce qu'on a
+            }
+            val brut = cumul.toByteArray()
+            if (brut.isEmpty()) return null
             val coupure = indexDe(brut, byteArrayOf(13, 10, 13, 10))
             if (coupure < 0) return null
             val entetes = String(brut.copyOfRange(0, coupure), Charsets.ISO_8859_1)

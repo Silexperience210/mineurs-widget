@@ -183,6 +183,21 @@ L'adresse de l'agrégateur se règle dans l'app (champ en bas), par défaut
 `vu_s` = secondes depuis le dernier relevé réussi (0 = à l'instant) ; il sert à afficher l'âge du
 silence d'une machine muette.
 
+## Écriture éprouvée sur le matériel
+
+Les deux écritures ont été testées pour de vrai sur un Bitaxe BM1368 (AxeOS 2.9.0) :
+
+| Action | Requête | Mesure |
+|---|---|---|
+| réécriture des réglages identiques | `PATCH /api/system` | **HTTP 200 en 0,05 s**, valeurs inchangées, aucun redémarrage (uptime 100002 → 100007 s) |
+| redémarrage du minage | `POST /api/system/restart` | **HTTP 200**, coupure mesurée **4,3 s**, uptime remis à 7 s, débit revenue à 2,05 puis 5,07 TH/s |
+
+Piège découvert au passage : **une lecture en socket brut vers ces cartes n'aboutit pas** — l'ESP32
+répond mais ne ferme jamais la connexion, donc une lecture qui attend la fin du flux expire alors que
+la réponse est complète. Le client HTTP du projet garde désormais les octets reçus au lieu de tout
+jeter (mesuré : 1856 octets, HTTP 200, JSON exploitable en 1,55 s). C'est ce qui fait fonctionner
+l'écran « Affiner », qui lit les réglages de la machine avant de les modifier.
+
 ## Pilotage : ce que l'app sait écrire (et ce qu'elle refuse)
 
 Le widget est la sentinelle ; l'écran **Pilotage** est le poste de commande. Chaque tuile du widget
