@@ -16,6 +16,7 @@ import socket
 import threading
 import time
 import urllib.request
+import collections
 import concurrent.futures
 import sqlite3
 import urllib.parse
@@ -91,6 +92,45 @@ HISTO_PAS_S = int(os.environ.get("MINEURS_HISTO_PAS_S", "60"))
 HISTO_RETENTION_S = 8 * 86400
 DERNIERE_MESURE = 0.0
 RECORDS = {}       # id -> {"best": meilleure share jamais vue, "ts": quand}
+
+# Journal d'événements RÉELS (écran « terminal » de l'app) : détectés en comparant deux relevés
+EVENEMENTS = collections.deque(maxlen=400)
+
+
+def noter(mid, nom, genre, texte, **valeurs):
+    e = {"ts": round(time.time(), 1), "id": mid, "nom": nom, "type": genre, "texte": texte}
+    e.update(valeurs)               # valeurs structurées : l'app aligne ses colonnes sans analyser du texte
+    EVENEMENTS.append(e)
+
+
+def comparer(precedent, entree):
+    """Ce qui a changé entre deux relevés d'une machine → événements."""
+    mid, nom = entree["id"], entree["nom"]
+    if not precedent:
+        return
+    if precedent.get("online") and not entree.get("online"):
+        noter(mid, nom, "muet", "ne répond plus")
+    elif not precedent.get("online") and entree.get("online"):
+        noter(mid, nom, "retour", "répond de nouveau")
+    if not entree.get("online"):
+        return
+    u0, u1 = precedent.get("uptime_s"), entree.get("uptime_s")
+    if isinstance(u0, (int, float)) and isinstance(u1, (int, float)) and u1 < u0 - 30:
+        noter(mid, nom, "redemarrage", f"minage redémarré (en marche depuis {int(u1)} s)")
+    if precedent.get("pool_etat") != entree.get("pool_etat") and entree.get("pool_etat"):
+        noter(mid, nom, "pool", "pool " + entree["pool_etat"] + (" · secours " + entree["secours"] if entree.get("secours") else ""))
+    a0, a1 = precedent.get("acc"), entree.get("acc")
+    r0, r1 = precedent.get("rej"), entree.get("rej")
+    if isinstance(a0, int) and isinstance(a1, int) and a1 > a0:
+        rej = (r1 - r0) if isinstance(r0, int) and isinstance(r1, int) and r1 >= r0 else 0
+        noter(mid, nom, "shares", f"+{a1 - a0} acceptées" + (f" · {rej} rejetée(s)" if rej else "")
+              + f" · {entree.get('ths', 0):.2f} TH/s", acc=a1 - a0, rej=rej, ths=round(float(entree.get("ths") or 0), 2))
+    elif isinstance(r0, int) and isinstance(r1, int) and r1 > r0:
+        noter(mid, nom, "rejet", f"{r1 - r0} share(s) rejetée(s)")
+    b0, b1 = nombre(precedent.get("record")), nombre(entree.get("record"))
+    if b0 > 0 and b1 > b0:
+        noter(mid, nom, "record", f"NOUVEAU RECORD · meilleure share {b1:,.0f}".replace(",", " "))
+
 
 ETAT = {}          # id -> dernier état
 DERNIERE_VUE = {}  # id -> horodatage du dernier relevé RÉUSSI (pour l'âge du silence)
@@ -353,6 +393,10 @@ def relever():
         if RECORDS.get(mid):
             entree["record"] = RECORDS[mid]["best"]
             entree["record_ts"] = RECORDS[mid]["ts"]
+        try:
+            comparer(precedent, entree)
+        except Exception:
+            pass
         with VERROU:
             ETAT[mid] = entree
             if entree.get("online"):
@@ -585,6 +629,14 @@ class Handler(BaseHTTPRequestHandler):
                 "historique": hist,
             }
             self._envoyer(json.dumps(corps, ensure_ascii=False))
+        elif self.path.startswith("/evenements.json"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                depuis = float((q.get("depuis") or ["0"])[0])
+            except ValueError:
+                depuis = 0.0
+            liste = [e for e in list(EVENEMENTS) if e["ts"] > depuis]
+            self._envoyer(json.dumps({"maintenant": round(time.time(), 1), "evenements": liste[-200:]}, ensure_ascii=False))
         elif self.path.startswith("/historique.json"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             periode = (q.get("periode") or ["24h"])[0]

@@ -101,7 +101,13 @@ object Controles {
     }
 
     /** Bascule de pool. AxeOS : échange principal et secours. cgminer : `switchpool` vers le pool 1. */
-    fun basculerPool(ctx: Context, machine: JSONObject, ip: String, type: String): Resultat {
+    fun basculerPool(ctx: Context, machine: JSONObject, ip: String, type: String, action: String = "basculer"): Resultat {
+        // Braiins OS avec identifiants : API REST (le port 4028 refuse switchpool)
+        Coffre.lire(ctx, ip)?.let { id ->
+            if (!modeReel(ctx)) return Resultat(true, "à blanc — PUT /api/v1/pools non envoyé")
+            val r = Braiins.modifierPools(ip, id, action)
+            return Resultat(r.ok, r.message)
+        }
         if (type == "axeos") {
             val info = Http.envoyer(ip, "GET", "/api/system/info")?.corps
                 ?: return Resultat(false, "lecture impossible")

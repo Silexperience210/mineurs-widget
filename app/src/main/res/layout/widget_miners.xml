@@ -21,8 +21,50 @@
             android:layout_marginStart="5dp" android:layout_marginBottom="4dp"
             android:text="TH/S" android:textColor="@color/dim" android:textSize="10sp" />
 
+        <!-- emblème animé : le trou noir pré-calculé par le même lancer de rayons que l'app,
+             16 images d'un cycle du flow map (boucle sans raccord) ; rythme = débit réel -->
+        <ViewFlipper
+            android:id="@+id/embleme"
+            android:layout_width="0dp" android:layout_height="46dp" android:layout_weight="1"
+            android:layout_marginStart="6dp" android:layout_marginEnd="6dp"
+            android:autoStart="true" android:flipInterval="440"
+            android:inAnimation="@android:anim/fade_in" android:outAnimation="@android:anim/fade_out">
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_00" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_01" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_02" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_03" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_04" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_05" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_06" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_07" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_08" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_09" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_10" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_11" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_12" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_13" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_14" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/trou_noir_15" />
+        </ViewFlipper>
+
         <LinearLayout
-            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:orientation="vertical" android:gravity="end">
 
             <TextView

@@ -20,6 +20,37 @@ Braiins OS, Antminer S19 sous Vnish, NerdQAxe++, Bitaxe BM1368) :
 > La maquette d'origine, qui a servi à valider la mise en page avant de coder, est dans
 > `docs/apercu-widget.jpg`.
 
+## Nouveautés 5.0 — « Horizon des événements »
+
+![Horizon des événements](docs/horizon.jpg)
+
+- **Un vrai trou noir, pas un dessin.** En tête du tableau de bord, un shader AGSL (Android 13+) fait un
+  **lancer de rayons relativiste** : chaque pixel suit un photon courbé par la gravité (géodésique nulle de
+  Schwarzschild, `a = −1,5·h²·x/r⁵`). Le disque suit la physique — bord intérieur à l'ISCO (r = 3),
+  température de Shakura-Sunyaev, rotation képlérienne, Doppler relativiste et rougissement gravitationnel.
+  L'arc au-dessus de l'ombre, l'image secondaire dessous et l'asymétrie gauche/droite **émergent du
+  calcul**. Le bord de l'ombre vient du critère analytique de capture (`b < 3√3/2`), net et continu.
+- **Branché sur le parc** : rotation ∝ débit réel, éclat ∝ charge du parc, **une particule par share
+  réellement acceptée** (spirale jusqu'à l'ISCO puis plongée), une étincelle rouge par rejet, onde de choc
+  et vibration au nouveau record. Rien n'est simulé.
+- **Pièges résolus et documentés** : « program is too large » (le compilateur déroule les boucles : le bruit
+  sort de la boucle de rayons) ; sillons de vinyle dus à l'enroulement képlérien du bruit (corrigé par un
+  *flow map* à deux couches) ; rendu en demi-résolution dans une couche GPU (¼ des pixels) ; repli en
+  dégradés si le shader est refusé, jamais de plantage.
+- **BLOC TROUVÉ** : plein écran, ⚡ en héros, ondes blanches, vibration longue — une seule fois par bloc.
+  Appui long sur le trou noir : aperçu marqué « aperçu — aucun bloc trouvé ».
+- **Widget animé** : emblème pré-calculé par le même lancer de rayons (`docs/rendu_embleme.py`, numpy),
+  16 images d'un cycle du flow map (boucle sans raccord) dans un `ViewFlipper` ; rythme = débit réel,
+  figé si le parc est muet.
+- **Fond d'écran animé** « Mineurs · Horizon » : le même shader, 20 images/s, rien quand il n'est pas visible.
+- **Journal en direct** (terminal) : événements réels détectés par l'agrégateur entre deux relevés
+  (`GET /evenements.json?depuis=<ts>`) — shares, rejets, records, pool mort/vivant, silences, redémarrages.
+- **Braiins : pools** — basculer de pool et activer le secours via l'API REST, avec confirmation qui
+  affiche les **vraies adresses** (un secours peut être un pool mutualisé quand on mine en solo).
+
+Démonstration (émulateur, rendu CPU — saccadé ; sur téléphone le shader tourne sur GPU) :
+[`docs/demo-horizon.mp4`](docs/demo-horizon.mp4)
+
 ## Nouveautés 4.1
 
 - **Braiins OS : température, puissance et ventilateurs** lus par l'API REST (le port 4028 ne les donne

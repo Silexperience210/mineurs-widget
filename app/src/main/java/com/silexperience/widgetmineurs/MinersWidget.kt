@@ -161,6 +161,11 @@ class MinersWidget : AppWidgetProvider() {
                 if (b > meilleure) meilleure = b
             }
             val ratio = MinersApi.chargeParc(json.optJSONArray("mineurs"), parc, enLigne)
+            // emblème : le disque tourne au rythme du débit réel ; parc muet = disque figé
+            val totalThs = json.optDouble("total_ths", 0.0)
+            val intervalle = if (enLigne == 0 || totalThs <= 0.0) 3_600_000
+                else (440.0 * (1.0 + 20.0 / (totalThs + 20.0)) / 1.5).toInt().coerceIn(220, 900)
+            v.setInt(R.id.embleme, "setFlipInterval", intervalle)
             v.setImageViewBitmap(R.id.barre_parc, Effets.barreParc(ctx, ratio))
 
             // ── jauge de loterie : la vérité du solo mineur, pas un rendement ──

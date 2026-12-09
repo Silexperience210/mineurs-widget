@@ -1,0 +1,5 @@
+5.0 — Event Horizon
+• Relativistic ray-traced black hole (GPU) fed by your shares
+• Block-found screen, animated widget, live wallpaper
+• Live terminal-style log
+• Braiins: switch pool / enable backup

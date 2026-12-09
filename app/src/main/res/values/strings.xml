@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">Mineurs</string>
     <string name="widget_desc">État du parc de mineurs : débit, températures, shares et best share</string>
+    <string name="fond_nom">Mineurs · Horizon</string>
+    <string name="fond_description">Le trou noir de ton parc : il tourne au rythme de ton débit réel.</string>
 </resources>

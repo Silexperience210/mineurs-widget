@@ -109,7 +109,7 @@ object MinersApi {
             if (x > 0) { w += x; avec++; if (m.optBoolean("watts_estime")) estime = true }
         }
         if (avec == 0) return null
-        return (if (estime) "≈" else "") + entier(w) + " W" + (if (avec < enLigne) " · $avec/$enLigne" else "")
+        return (if (estime) "≈" else "") + entier(w) + " W" + (if (avec < enLigne) " ($avec/$enLigne)" else "")
     }
 
     /** Récompense de bloc actuelle (3,125 BTC depuis avril 2024), au format de la langue. */

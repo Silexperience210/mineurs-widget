@@ -74,6 +74,52 @@ object Braiins {
         return sortie
     }
 
+    data class Pool(val url: String, val actif: Boolean)
+
+    /** Pools du premier groupe, dans l'ordre de priorité (lecture seule). */
+    fun pools(ip: String, id: Coffre.Identifiants): List<Pool>? {
+        val j = jeton(ip, id) ?: return null
+        val r = Http.envoyer(ip, "GET", "/api/v1/configuration/miner", null, timeoutMs = 8000,
+            entetes = mapOf("Authorization" to j)) ?: return null
+        return try {
+            val g = JSONObject(r.corps).optJSONArray("pool_groups")?.optJSONObject(0) ?: return emptyList()
+            val arr = g.optJSONArray("pools") ?: return emptyList()
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                .map { Pool(it.optString("url").removePrefix("stratum+tcp://"), it.optBoolean("enabled")) }
+        } catch (e: Exception) { null }
+    }
+
+    /**
+     * Réécrit le premier groupe de pools : « basculer » passe le premier pool en dernier (le suivant
+     * devient prioritaire et est activé) ; « secours » active tous les pools sans changer l'ordre.
+     * Le groupe est relu juste avant et renvoyé tel quel (mots de passe compris), seul l'ordre ou
+     * `enabled` change. Mesuré sur ce firmware : une écriture de configuration REDÉMARRE le minage (~1 min).
+     */
+    fun modifierPools(ip: String, id: Coffre.Identifiants, action: String): Resultat {
+        val j = jeton(ip, id) ?: return Resultat(false, "connexion refusée (identifiants ?)")
+        val r = Http.envoyer(ip, "GET", "/api/v1/configuration/miner", null, timeoutMs = 8000,
+            entetes = mapOf("Authorization" to j)) ?: return Resultat(false, "machine injoignable")
+        val groupe = try { JSONObject(r.corps).optJSONArray("pool_groups")?.optJSONObject(0) } catch (e: Exception) { null }
+            ?: return Resultat(false, "aucun groupe de pools")
+        val arr = groupe.optJSONArray("pools") ?: return Resultat(false, "aucun pool")
+        if (arr.length() < 2) return Resultat(false, "aucun pool de secours configuré")
+        val liste = (0 until arr.length()).map { arr.getJSONObject(it) }.toMutableList()
+        when (action) {
+            "basculer" -> { val premier = liste.removeAt(0); liste.add(premier); liste[0].put("enabled", true) }
+            "secours" -> liste.forEach { it.put("enabled", true) }
+            else -> return Resultat(false, "action inconnue")
+        }
+        val corps = JSONObject()
+            .put("uid", groupe.optString("uid"))
+            .put("name", groupe.optString("name", "Default"))
+            .put("pools", org.json.JSONArray(liste))
+        if (!groupe.isNull("load_balance_strategy")) corps.put("load_balance_strategy", groupe.get("load_balance_strategy"))
+        val w = Http.envoyer(ip, "PUT", "/api/v1/pools/" + groupe.optString("uid"), corps.toString(), timeoutMs = 15000,
+            entetes = mapOf("Authorization" to j)) ?: return Resultat(false, "machine injoignable")
+        return if (w.code == 200) Resultat(true, if (action == "basculer") "pool basculé" else "secours activé")
+        else Resultat(false, "refusé (HTTP ${w.code})")
+    }
+
     /** La machine horodate en UTC (« …Z ») : on affiche l'heure du téléphone. */
     private fun heureLocale(iso: String): String = try {
         val entree = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)

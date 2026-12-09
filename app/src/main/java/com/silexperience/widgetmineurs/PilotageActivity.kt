@@ -306,6 +306,16 @@ class PilotageActivity : Activity() {
     private fun confirmerBascule(m: JSONObject) {
         val ip = m.optString("ip")
         val type = if (estAxeos(m)) "axeos" else "cgminer"
+        // Braiins avec identifiants : montrer les VRAIES adresses avant d'écrire (un secours peut être
+        // un pool mutualisé alors qu'on mine en solo)
+        val id = Coffre.lire(this, ip)
+        if (id != null) {
+            Thread {
+                val pools = Braiins.pools(ip, id)
+                handler.post { confirmerBasculeBraiins(m, ip, pools) }
+            }.start()
+            return
+        }
         AlertDialog.Builder(this)
             .setTitle(Tr.t("Basculer de pool ?"))
             .setMessage(Tr.t("La machine passe sur son pool de secours, et le principal devient le secours. " +
@@ -318,6 +328,32 @@ class PilotageActivity : Activity() {
             }
             .setNegativeButton(Tr.t("Annuler"), null)
             .show()
+    }
+
+    private fun confirmerBasculeBraiins(m: JSONObject, ip: String, pools: List<Braiins.Pool>?) {
+        if (pools == null) { toast("machine injoignable"); return }
+        if (pools.size < 2) { toast("aucun pool de secours configuré"); return }
+        val etat = pools.mapIndexed { i, p -> "${i + 1}. ${p.url}" + (if (p.actif) "" else "  (" + Tr.t("désactivé") + ")") }
+            .joinToString("\n")
+        val apres = (pools.drop(1) + pools.first()).mapIndexed { i, p -> "${i + 1}. ${p.url}" }.joinToString("\n")
+        val secoursCoupe = pools.drop(1).any { !it.actif }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(Tr.t("Basculer de pool ?"))
+            .setMessage(Tr.t("Ordre actuel :") + "\n" + etat + "\n\n" + Tr.t("Après bascule :") + "\n" + apres +
+                "\n\n" + Tr.t("Le minage redémarre (environ une minute)."))
+            .setPositiveButton(Tr.t("Basculer")) { _, _ -> appliquerPools(m, ip, "basculer") }
+            .setNegativeButton(Tr.t("Annuler"), null)
+        if (secoursCoupe) dlg.setNeutralButton(Tr.t("Activer le secours")) { _, _ -> appliquerPools(m, ip, "secours") }
+        dlg.show()
+    }
+
+    private fun appliquerPools(m: JSONObject, ip: String, action: String) {
+        Thread {
+            val res = Controles.basculerPool(this, m, ip, "cgminer", action)
+            Controles.journaliser(this, if (action == "basculer") "POOL BASCULÉ " + m.optString("nom")
+                else "SECOURS ACTIVÉ " + m.optString("nom"), "", res.message)
+            handler.post { toast(res.message); charger() }
+        }.start()
     }
 
     private fun dialogueAffinage(m: JSONObject) {

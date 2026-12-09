@@ -33,6 +33,12 @@ class DetailActivity : Activity() {
     private lateinit var loteriePied: TextView
     private lateinit var boutonVeille: TextView
     private var vivant = false
+    private lateinit var horizon: HorizonView
+    // dernier compteur de shares vu par machine : les particules sont les shares RÉELLEMENT apparues
+    private val accPrecedent = HashMap<String, Int>()
+    private val rejPrecedent = HashMap<String, Int>()
+    private val bestPrecedent = HashMap<String, Double>()
+    private var dernierRelevePresente = 0L
 
     private val rafraichisseur = object : Runnable {
         override fun run() {
@@ -50,7 +56,7 @@ class DetailActivity : Activity() {
             setPadding(Ui.dp(this@DetailActivity, 18f), Ui.dp(this@DetailActivity, 32f),
                        Ui.dp(this@DetailActivity, 18f), Ui.dp(this@DetailActivity, 24f))
         }
-        racine.addView(entete())
+        racine.addView(heros())
         racine.addView(carteLoterie())
         racine.addView(actionsRapides())
 
@@ -67,6 +73,24 @@ class DetailActivity : Activity() {
         Surveillance.planifier(this)
     }
 
+    // ── héros : l'horizon des événements, en pleine largeur derrière l'entête ──
+    private fun heros(): android.widget.FrameLayout {
+        val bord = Ui.dp(this, 18f)
+        val cadre = android.widget.FrameLayout(this)
+        horizon = HorizonView(this).apply { centreY = 0.61f }
+        cadre.addView(horizon, android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val e = entete()
+        e.setPadding(bord, Ui.dp(this, 14f), bord, 0)
+        cadre.addView(e, android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // appui long : aperçu de l'événement « bloc trouvé » (clairement marqué APERÇU)
+        cadre.setOnLongClickListener { Evenement.bloc(this, apercu = true); true }
+        cadre.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 330f))
+            .apply { leftMargin = -bord; rightMargin = -bord; topMargin = -Ui.dp(this@DetailActivity, 32f); bottomMargin = Ui.dp(this@DetailActivity, 14f) }
+        return cadre
+    }
+
     // ── entête ──────────────────────────────────────────────────────────
     private fun entete(): LinearLayout {
         val l = Ui.ligne(this)
@@ -76,7 +100,7 @@ class DetailActivity : Activity() {
         gauche.addView(total, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = Ui.dp(this@DetailActivity, 8f) })
-        sousTitre = Ui.texte(this, "…", 11f, Ui.TEXTE_3)
+        sousTitre = Ui.texte(this, "…", 11.5f, Ui.TEXTE_2)
         gauche.addView(sousTitre, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = Ui.dp(this@DetailActivity, 4f) })
@@ -93,11 +117,10 @@ class DetailActivity : Activity() {
                 .apply { gravity = Gravity.END; topMargin = Ui.dp(this@DetailActivity, 12f) }
         }
         droite.addView(anneau)
-        droite.addView(Ui.texte(this, "du débit attendu", 9f, Ui.TEXTE_3), LinearLayout.LayoutParams(
+        droite.addView(Ui.texte(this, "du débit attendu", 9.5f, Ui.TEXTE_2), LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { gravity = Gravity.END; topMargin = Ui.dp(this@DetailActivity, 4f) })
         l.addView(droite)
-        l.setPadding(0, 0, 0, Ui.dp(this@DetailActivity, 18f))
         return l
     }
 
@@ -215,6 +238,20 @@ class DetailActivity : Activity() {
             startActivity(Intent(this, ReglagesActivity::class.java))
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         c.addView(ecrans)
+        c.addView(Ui.bouton(this, "Journal en direct") {
+            startActivity(Intent(this, JournalActivity::class.java))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = Ui.dp(this@DetailActivity, 8f) })
+        c.addView(Ui.bouton(this, "Fond d'écran animé") {
+            try {
+                startActivity(Intent(android.app.WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(
+                    android.app.WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+                    android.content.ComponentName(this, FondAnime::class.java)))
+            } catch (e: Exception) {
+                startActivity(Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = Ui.dp(this@DetailActivity, 8f) })
         return c
     }
 
@@ -350,7 +387,12 @@ class DetailActivity : Activity() {
         val age = (System.currentTimeMillis() / 1000L) - json.optLong("genere", 0L)
         val direct = json.optString("source", "") == "direct"
 
-        total.text = MinersApi.deux(totalThs) + " TH/s"
+        // l'unité plus petite que le nombre : le chiffre domine
+        total.text = android.text.SpannableString(MinersApi.deux(totalThs) + " TH/s").apply {
+            val i = MinersApi.deux(totalThs).length
+            setSpan(android.text.style.RelativeSizeSpan(0.42f), i, length, 0)
+            setSpan(android.text.style.ForegroundColorSpan(Ui.TEXTE_2), i, length, 0)
+        }
         sousTitre.text = (if (age >= 0) MinersApi.age(age) else "") +
             (if (direct) " · découverte directe" else " · agrégateur")
         piluleEtat.text = "$enLigne/$parc en ligne"
@@ -366,6 +408,27 @@ class DetailActivity : Activity() {
         }
         anneau.ratio = MinersApi.chargeParc(arr, parc, enLigne)
         anneau.libelle = MinersApi.entier(anneau.ratio * 100) + "%"
+
+        // trou noir : particules = shares apparues depuis le relevé précédent (jamais inventées)
+        val genere = json.optLong("genere", 0L)
+        if (genere != dernierRelevePresente) {
+            var dAcc = 0; var dRej = 0; var record = false
+            if (arr != null) for (i in 0 until arr.length()) {
+                val m = arr.optJSONObject(i) ?: continue
+                val id = m.optString("id")
+                val acc = m.optInt("acc", -1); val rej = m.optInt("rej", -1); val best = m.optDouble("best_session", 0.0)
+                accPrecedent[id]?.let { if (acc >= it) dAcc += acc - it }      // compteur remis à zéro = redémarrage
+                rejPrecedent[id]?.let { if (rej >= it) dRej += rej - it }
+                bestPrecedent[id]?.let { if (best > it && it > 0) record = true }
+                if (acc >= 0) accPrecedent[id] = acc
+                if (rej >= 0) rejPrecedent[id] = rej
+                if (best > 0) bestPrecedent[id] = maxOf(best, bestPrecedent[id] ?: 0.0)
+            }
+            horizon.alimenter(totalThs, anneau.ratio, dAcc, dRej)
+            if (record) { horizon.onde(Ui.ORANGE); Evenement.vibrer(this, longue = false) }
+            if (reseau != null && reseau.difficulte > 0 && meilleure >= reseau.difficulte) Evenement.bloc(this, apercu = false)
+            dernierRelevePresente = genere
+        }
 
         if (reseau != null && reseau.difficulte > 0 && totalThs > 0) {
             val spb = Reseau.secondesParBloc(reseau.difficulte, totalThs)

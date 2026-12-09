@@ -1,0 +1,5 @@
+5.0 — Horizon des événements
+• Trou noir relativiste (lancer de rayons GPU) nourri par vos shares
+• Écran « bloc trouvé », widget animé, fond d'écran animé
+• Journal en direct façon terminal
+• Braiins : basculer de pool / activer le secours
