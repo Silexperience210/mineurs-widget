@@ -16,6 +16,7 @@ import socket
 import threading
 import time
 import urllib.request
+import concurrent.futures
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("MINEURS_PORT", "8792"))
@@ -53,6 +54,14 @@ def charger_parc():
 
 
 MINEURS = charger_parc()
+
+# Re-découverte : si une machine configurée se tait, elle a peut-être repris une autre adresse
+# (bail DHCP). On balaie alors le /24 une fois, sans marteler le réseau.
+REVEIL_S = int(os.environ.get("MINEURS_REVEIL_S", "300"))          # silence qui déclenche une recherche
+ESPACEMENT_SCAN_S = int(os.environ.get("MINEURS_SCAN_S", "600"))   # au plus une recherche toutes les 10 min
+DERNIER_SCAN = 0.0
+DECOUVERTS = {}             # ip -> {"id", "nom", "type", "port"} trouvés hors configuration
+PREMIER_SILENCE = {}        # id -> instant où la machine a été vue muette pour la première fois
 
 ETAT = {}          # id -> dernier état
 DERNIERE_VUE = {}  # id -> horodatage du dernier relevé RÉUSSI (pour l'âge du silence)
@@ -207,6 +216,7 @@ def boucle():
         try:
             relever()
             sauver_etat()
+            surveiller_decouverte()
         except Exception:
             pass
         time.sleep(PERIODE)
@@ -237,6 +247,98 @@ def charger_etat():
         pass
 
 
+def sonde_cgminer(ip, delai=0.4):
+    """Antminer : API cgminer sur 4028."""
+    try:
+        with socket.create_connection((ip, 4028), timeout=delai) as s:
+            s.settimeout(delai + 0.4)
+            s.sendall(b'{"command":"summary"}')
+            brut = b""
+            while True:
+                bloc = s.recv(4096)
+                if not bloc:
+                    break
+                brut += bloc
+        d = json.loads(brut[:brut.rfind(b"}") + 1])
+        if d.get("SUMMARY"):
+            return {"id": f"auto_cg_{ip}", "nom": f"Antminer .{ip.split('.')[-1]}", "type": "cgminer", "port": 4028}
+    except Exception:
+        pass
+    return None
+
+
+def sonde_axeos(ip, delai=0.7):
+    """AxeOS : Bitaxe, NerdQAxe, Octaxe…"""
+    try:
+        with urllib.request.urlopen(f"http://{ip}/api/system/info", timeout=delai) as r:
+            d = json.loads(r.read())
+        modele = d.get("boardVersion") or ""
+        nom = ("NerdQAxe" if str(modele) == "" and d.get("frequency") else
+               f"Bitaxe {modele}".strip() if modele else f"AxeOS .{ip.split('.')[-1]}")
+        return {"id": f"auto_ax_{ip}", "nom": nom[:22], "type": "axeos", "port": 80}
+    except Exception:
+        return None
+
+
+def scanner_reseau():
+    """Balaie le /24 du serveur et rend {ip: description} pour ce qui n'est pas déjà configuré."""
+    global DERNIER_SCAN
+    prefixe = None
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))       # aucune donnée envoyée : on lit juste l'adresse locale
+            prefixe = ".".join(s.getsockname()[0].split(".")[:3])
+    except Exception:
+        return {}
+    if not prefixe or prefixe.count(".") != 2:
+        return {}
+    connues = {m[3] for m in MINEURS}
+    trouve = {}
+
+    def travail(ip):
+        if ip in connues:
+            return
+        m = sonde_cgminer(ip) or sonde_axeos(ip)
+        if m:
+            trouve[ip] = m
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=48) as pool:
+        list(pool.map(travail, [f"{prefixe}.{i}" for i in range(1, 255)]))
+    DERNIER_SCAN = time.time()
+    return trouve
+
+
+def surveiller_decouverte():
+    """Une machine configurée se tait depuis trop longtemps → on cherche qui répond sur le réseau."""
+    global DECOUVERTS
+    maintenant = time.time()
+    silencieuses = []
+    with VERROU:
+        for m in MINEURS:
+            etat = ETAT.get(m[0]) or {}
+            if etat.get("online"):
+                PREMIER_SILENCE.pop(m[0], None)
+                continue
+            # on horodate nous-mêmes le début du silence : ni « vu_s » ni l'état précédent ne
+            # suffisent pour une machine jamais vue depuis le démarrage du service.
+            debut = PREMIER_SILENCE.setdefault(m[0], maintenant)
+            if maintenant - debut >= REVEIL_S:
+                silencieuses.append(m)
+    if not silencieuses:
+        if DECOUVERTS:
+            DECOUVERTS = {}          # tout est revenu : on oublie les trouvailles
+        return
+    if maintenant - DERNIER_SCAN < ESPACEMENT_SCAN_S:
+        return
+    trouve = scanner_reseau()
+    if trouve:
+        DECOUVERTS = trouve
+        noms = ", ".join(f"{v['nom']} ({ip})" for ip, v in trouve.items())
+        print(f"[découverte] {len(silencieuses)} machine(s) silencieuse(s) · nouveau(x) sur le réseau : {noms}", flush=True)
+    else:
+        print(f"[découverte] {len(silencieuses)} machine(s) silencieuse(s) · rien de nouveau sur le réseau", flush=True)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -256,6 +358,16 @@ class Handler(BaseHTTPRequestHandler):
             hist = {k: list(v) for k, v in HISTORIQUE.items()}
         if self.path.startswith("/miners.json"):
             en_ligne = [m for m in mineurs if m.get("online")]
+            # les machines trouvées hors configuration (adresse changée, machine ajoutée au réseau)
+            # apparaissent en fin de liste, marquées « auto », pour être visibles au lieu d'être muettes
+            for ip, d in sorted(DECOUVERTS.items()):
+                if any(m.get("ip") == ip for m in mineurs):
+                    continue
+                mineurs.append({
+                    "id": d["id"], "nom": d["nom"], "ip": ip, "type": d["type"],
+                    "online": False, "auto": True, "vu_s": 0,
+                    "note": "trouvée sur le réseau mais absente de la configuration",
+                })
             corps = {
                 "genere": int(time.time()),
                 "uptime_api_s": int(time.time()) - DEMARRE,

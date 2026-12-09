@@ -252,6 +252,21 @@ vit **hors du dépôt**, son mot de passe dans un fichier en `600`, et la CI la 
 Si tu préfères déléguer les mises à jour : **Obtainium** sait suivre un dépôt GitHub et installer les
 nouvelles releases automatiquement, sans code de notre côté.
 
+## Re-découverte automatique
+
+Quand une machine configurée se tait, elle a peut-être simplement repris **une autre adresse** (bail
+DHCP après un redémarrage). L'agrégateur horodate le début du silence ; au bout de 5 minutes il
+balaie une fois le réseau local (sondes cgminer 4028 et AxeOS) et ajoute ce qu'il trouve **hors
+configuration** à la liste servie, marqué `"auto": true` avec une note explicite. Au plus une
+recherche toutes les 10 minutes, et rien n'est écrit dans la configuration.
+
+Éprouvé sur une instance séparée, avec une configuration où une machine pointait vers une adresse
+inexistante et où une autre était volontairement absente :
+
+```
+[découverte] 1 machine(s) silencieuse(s) · nouveau(x) sur le réseau : Antminer .83 (192.168.1.83)
+```
+
 ## Alerte hors du réseau local
 
 Le téléphone n'est pas toujours sur le Wi-Fi de la maison, alors que la machine qui fait tourner
