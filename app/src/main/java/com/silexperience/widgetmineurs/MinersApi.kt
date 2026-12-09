@@ -54,11 +54,11 @@ object MinersApi {
     }
 
     // ── formatage ────────────────────────────────────────────────────────
-    fun deux(v: Double): String = String.format(Locale.FRANCE, "%.2f", v)
+    fun deux(v: Double): String = String.format(Tr.locale(), "%.2f", v)
 
     /** 148628 → « 148 628 » : les grands nombres restent lisibles. */
     fun entier(v: Double): String =
-        String.format(Locale.FRANCE, "%,.0f", v).replace('\u00A0', ' ').replace('\u202F', ' ')
+        String.format(Tr.locale(), "%,.0f", v).replace('\u00A0', ' ').replace('\u202F', ' ')
 
     /** 592650 → « 593 k » · 68343854 → « 68,3 M » · 1.48e9 → « 1,48 G » */
     fun diff(v: Double): String {
@@ -67,9 +67,9 @@ object MinersApi {
         for ((seuil, suffixe) in u) {
             if (v >= seuil) {
                 val x = v / seuil
-                val txt = if (x >= 100) String.format(Locale.FRANCE, "%.0f", x)
-                else if (x >= 10) String.format(Locale.FRANCE, "%.1f", x)
-                else String.format(Locale.FRANCE, "%.2f", x)
+                val txt = if (x >= 100) String.format(Tr.locale(), "%.0f", x)
+                else if (x >= 10) String.format(Tr.locale(), "%.1f", x)
+                else String.format(Tr.locale(), "%.2f", x)
                 return "$txt $suffixe"
             }
         }
@@ -77,10 +77,10 @@ object MinersApi {
     }
 
     fun age(secondes: Long): String = when {
-        secondes < 90 -> "il y a ${secondes}s"
-        secondes < 5400 -> "il y a ${secondes / 60} min"
-        secondes < 172800 -> "il y a ${secondes / 3600} h"
-        else -> "il y a ${secondes / 86400} j"
+        secondes < 90 -> if (Tr.anglais()) "${secondes}s ago" else "il y a ${secondes}s"
+        secondes < 5400 -> if (Tr.anglais()) "${secondes / 60} min ago" else "il y a ${secondes / 60} min"
+        secondes < 172800 -> if (Tr.anglais()) "${secondes / 3600} h ago" else "il y a ${secondes / 3600} h"
+        else -> if (Tr.anglais()) "${secondes / 86400} d ago" else "il y a ${secondes / 86400} j"
     }
 
     /** Délai de silence à partir duquel une machine est « muette » (3 relevés manqués). */

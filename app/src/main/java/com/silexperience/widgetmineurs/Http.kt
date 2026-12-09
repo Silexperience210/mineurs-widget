@@ -20,7 +20,8 @@ object Http {
         chemin: String,
         corps: String? = null,
         port: Int = 80,
-        timeoutMs: Int = 4000
+        timeoutMs: Int = 4000,
+        entetes: Map<String, String> = emptyMap()
     ): Reponse? {
         var s: Socket? = null
         return try {
@@ -35,6 +36,7 @@ object Http {
                 append("Accept: application/json\r\n")
                 append("Accept-Encoding: identity\r\n")
                 append("Connection: close\r\n")
+                for ((cle, valeur) in entetes) append("$cle: $valeur\r\n")
                 if (corps != null) {
                     append("Content-Type: application/json\r\n")
                     append("Content-Length: ${donnees.size}\r\n")
@@ -64,11 +66,11 @@ object Http {
             if (brut.isEmpty()) return null
             val coupure = indexDe(brut, byteArrayOf(13, 10, 13, 10))
             if (coupure < 0) return null
-            val entetes = String(brut.copyOfRange(0, coupure), Charsets.ISO_8859_1)
+            val enteteReponse = String(brut.copyOfRange(0, coupure), Charsets.ISO_8859_1)
             val corpsBrut = brut.copyOfRange(coupure + 4, brut.size)
-            val code = entetes.lineSequence().firstOrNull()
+            val code = enteteReponse.lineSequence().firstOrNull()
                 ?.split(' ')?.getOrNull(1)?.toIntOrNull() ?: 0
-            val texte = if (entetes.contains("chunked", ignoreCase = true))
+            val texte = if (enteteReponse.contains("chunked", ignoreCase = true))
                 dechunk(corpsBrut) else String(corpsBrut, Charsets.UTF_8)
             Reponse(code, texte)
         } catch (e: Exception) {

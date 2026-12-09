@@ -17,6 +17,8 @@ import threading
 import time
 import urllib.request
 import concurrent.futures
+import sqlite3
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("MINEURS_PORT", "8792"))
@@ -63,6 +65,14 @@ DERNIER_SCAN = 0.0
 DECOUVERTS = {}             # ip -> {"id", "nom", "type", "port"} trouvés hors configuration
 PREMIER_SILENCE = {}        # id -> instant où la machine a été vue muette pour la première fois
 
+# Historique long (SQLite, bibliothèque standard) : une mesure par minute et par machine, 8 jours.
+FICHIER_HISTO = os.environ.get("MINEURS_HISTO",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "etat", "historique.sqlite"))
+HISTO_PAS_S = int(os.environ.get("MINEURS_HISTO_PAS_S", "60"))
+HISTO_RETENTION_S = 8 * 86400
+DERNIERE_MESURE = 0.0
+RECORDS = {}       # id -> {"best": meilleure share jamais vue, "ts": quand}
+
 ETAT = {}          # id -> dernier état
 DERNIERE_VUE = {}  # id -> horodatage du dernier relevé RÉUSSI (pour l'âge du silence)
 HISTORIQUE = {}    # id -> [ths, ...]
@@ -108,6 +118,51 @@ def cgminer(ip, port, commande, timeout=4.0, fusion=False):
     return None
 
 
+def cgminer_pools(ip, port, timeout=4.0):
+    """Liste complète des pools (la fonction cgminer() ne rend que la première entrée)."""
+    try:
+        s = socket.create_connection((ip, port), timeout=timeout)
+        s.settimeout(timeout)
+        s.sendall(b'{"command":"pools"}')
+        data = b""
+        while True:
+            bloc = s.recv(8192)
+            if not bloc:
+                break
+            data += bloc
+            if data.rstrip().endswith(b"}"):
+                break
+        s.close()
+        txt = data.decode("utf-8", "replace")
+        return json.loads(txt[:txt.rfind("}") + 1]).get("POOLS") or []
+    except Exception:
+        return []
+
+
+def etat_pools(pools):
+    """(url du pool principal, « vivant »/« mort », « disponible »/« désactivé »/« absent »).
+
+    Mesuré sur un S19 Braiins : pool principal « Dead » alors que le pool fonctionnait pour les autres
+    machines, et secours « Disabled » — la machine ne produisait plus rien. C'est ce diagnostic que
+    la tuile doit afficher, plutôt qu'un « 0 TH/s » sans explication.
+    """
+    vrais = [p for p in pools if "devfee" not in str(p.get("URL", "")).lower()]
+    if not vrais:
+        return None, None, None
+    principal = vrais[0]
+    url = str(principal.get("URL", "")).replace("stratum+tcp://", "").replace("stratum+ssl://", "")
+    vivant = any(p.get("Status") == "Alive" and p.get("Stratum Active") for p in vrais) or \
+        principal.get("Status") == "Alive"
+    autres = vrais[1:]
+    if not autres:
+        secours = "absent"
+    elif any(p.get("Status") == "Alive" for p in autres):
+        secours = "disponible"
+    else:
+        secours = "désactivé"
+    return url, ("vivant" if vivant else "mort"), secours
+
+
 def axeos(ip, port, timeout=4.0):
     try:
         with urllib.request.urlopen(f"http://{ip}:{port}/api/system/info", timeout=timeout) as r:
@@ -139,7 +194,7 @@ def relever():
             entree.pop("vu_s", None)
         else:
             for cle in ("ths", "temp_c", "watts", "acc", "rej", "best_session", "best_all",
-                        "attendu_ths", "fan_rpm", "hw", "pool", "firmware"):
+                        "attendu_ths", "fan_rpm", "hw", "pool", "firmware", "pool_etat", "secours"):
                 if cle in precedent:
                     entree[cle] = precedent[cle]
         if typ == "cgminer":
@@ -163,6 +218,9 @@ def relever():
                               best_session=nombre(s.get("Best Share")),
                               hw=s.get("Hardware Errors"),
                               uptime_s=s.get("Elapsed"))
+                url, etat_pool, secours = etat_pools(cgminer_pools(ip, port))
+                if url:
+                    entree.update(pool=url, pool_etat=etat_pool, secours=secours)
                 # Vnish publie les sondes de température et les ventilateurs dans « stats » ;
                 # Braiins OS n'expose ni température ni puissance sur ce port (mesuré).
                 st = cgminer(ip, port, "stats", fusion=True)
@@ -197,12 +255,24 @@ def relever():
                               attendu_ths=round(nombre(d.get("expectedHashrate")) / 1e3, 2) or None,
                               uptime_s=d.get("uptimeSeconds"),
                               firmware=(d.get("version") or "")[:18],
-                              pool=d.get("stratumURL"))
+                              pool=d.get("stratumURL"),
+                              pool_etat="secours" if d.get("isUsingFallbackStratum") else "vivant",
+                              secours="disponible" if d.get("fallbackStratumURL") else "absent")
         if entree.get("online"):
             DERNIERE_VUE[mid] = time.time()
             entree["vu_s"] = 0
         else:
             entree["vu_s"] = int(time.time() - DERNIERE_VUE.get(mid, time.time()))
+        # record : la meilleure share jamais vue par l'agrégateur, pour cette machine
+        best = nombre(entree.get("best_session")) if entree.get("online") else 0.0
+        if entree.get("best_all"):
+            best = max(best, nombre(entree.get("best_all")))
+        rec = RECORDS.get(mid) or {}
+        if best > nombre(rec.get("best")):
+            RECORDS[mid] = {"best": best, "ts": int(time.time())}
+        if RECORDS.get(mid):
+            entree["record"] = RECORDS[mid]["best"]
+            entree["record_ts"] = RECORDS[mid]["ts"]
         with VERROU:
             ETAT[mid] = entree
             if entree.get("online"):
@@ -211,11 +281,66 @@ def relever():
                 del h[:-HIST]
 
 
+def histo_connexion():
+    os.makedirs(os.path.dirname(FICHIER_HISTO), exist_ok=True)
+    c = sqlite3.connect(FICHIER_HISTO, timeout=10)
+    c.execute("CREATE TABLE IF NOT EXISTS mesures (ts INTEGER, id TEXT, ths REAL, temp REAL, watts REAL, best REAL)")
+    c.execute("CREATE INDEX IF NOT EXISTS i_mesures ON mesures(id, ts)")
+    return c
+
+
+def enregistrer_historique():
+    """Une ligne par machine et par minute ; purge au-delà de 8 jours."""
+    global DERNIERE_MESURE
+    maintenant = time.time()
+    if maintenant - DERNIERE_MESURE < HISTO_PAS_S:
+        return
+    DERNIERE_MESURE = maintenant
+    with VERROU:
+        lignes = [(int(maintenant), mid, float(e.get("ths") or 0.0) if e.get("online") else None,
+                   e.get("temp_c"), e.get("watts"), e.get("best_session"))
+                  for mid, e in ETAT.items()]
+    c = histo_connexion()
+    try:
+        c.executemany("INSERT INTO mesures VALUES (?,?,?,?,?,?)", lignes)
+        c.execute("DELETE FROM mesures WHERE ts < ?", (int(maintenant - HISTO_RETENTION_S),))
+        c.commit()
+    finally:
+        c.close()
+
+
+def lire_historique(periode_s, points):
+    """{id: [[ts, ths_moyen ou null], ...]} en `points` tranches régulières, plus le total."""
+    fin = int(time.time())
+    debut = fin - periode_s
+    pas = max(60, periode_s // max(1, points))
+    c = histo_connexion()
+    try:
+        rangs = c.execute(
+            "SELECT id, (ts - ?) / ? AS t, AVG(ths), COUNT(ths) FROM mesures WHERE ts >= ? "
+            "GROUP BY id, t ORDER BY t", (debut, pas, debut)).fetchall()
+    finally:
+        c.close()
+    series = {}
+    for mid, t, moyenne, n in rangs:
+        series.setdefault(mid, {})[int(t)] = round(moyenne, 2) if n else None
+    sortie = {}
+    nb = periode_s // pas
+    for mid, valeurs in series.items():
+        sortie[mid] = [[debut + i * pas, valeurs.get(i)] for i in range(nb)]
+    total = []
+    for i in range(nb):
+        vals = [v.get(i) for v in series.values() if v.get(i) is not None]
+        total.append([debut + i * pas, round(sum(vals), 2) if vals else None])
+    return {"periode_s": periode_s, "pas_s": pas, "series": sortie, "total": total}
+
+
 def boucle():
     while True:
         try:
             relever()
             sauver_etat()
+            enregistrer_historique()
             surveiller_decouverte()
         except Exception:
             pass
@@ -228,7 +353,7 @@ def sauver_etat():
     try:
         os.makedirs(os.path.dirname(FICHIER_ETAT), exist_ok=True)
         with VERROU:
-            instantane = {"etat": dict(ETAT), "vue": dict(DERNIERE_VUE)}
+            instantane = {"etat": dict(ETAT), "vue": dict(DERNIERE_VUE), "records": dict(RECORDS)}
         tmp = FICHIER_ETAT + ".tmp"
         with open(tmp, "w") as f:
             json.dump(instantane, f)
@@ -243,6 +368,7 @@ def charger_etat():
             d = json.load(f)
         ETAT.update(d.get("etat") or {})
         DERNIERE_VUE.update(d.get("vue") or {})
+        RECORDS.update(d.get("records") or {})
     except Exception:
         pass
 
@@ -379,6 +505,18 @@ class Handler(BaseHTTPRequestHandler):
                 "historique": hist,
             }
             self._envoyer(json.dumps(corps, ensure_ascii=False))
+        elif self.path.startswith("/historique.json"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            periode = (q.get("periode") or ["24h"])[0]
+            secondes = {"1h": 3600, "6h": 6 * 3600, "24h": 86400, "7j": 7 * 86400}.get(periode, 86400)
+            try:
+                points = max(12, min(400, int((q.get("points") or ["144"])[0])))
+            except ValueError:
+                points = 144
+            try:
+                self._envoyer(json.dumps(lire_historique(secondes, points), ensure_ascii=False))
+            except Exception as e:
+                self._envoyer(json.dumps({"erreur": type(e).__name__}), code=500)
         elif self.path.startswith("/sante"):
             self._envoyer(json.dumps({"ok": True, "uptime_s": int(time.time()) - DEMARRE}))
         else:

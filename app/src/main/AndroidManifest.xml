@@ -27,6 +27,28 @@
         </activity>
 
         <activity
+            android:name=".ReglagesActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <activity
+            android:name=".HistoriqueActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!-- tuile des réglages rapides : total du parc depuis le volet de notifications -->
+        <service
+            android:name=".TuileRapide"
+            android:exported="true"
+            android:icon="@drawable/ic_notif"
+            android:label="Mineurs"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <activity
             android:name=".PilotageActivity"
             android:exported="false"
             android:label="Pilotage"

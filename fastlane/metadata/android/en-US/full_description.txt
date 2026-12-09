@@ -1,0 +1,23 @@
+<p>A home-screen widget and companion app to watch and control a <b>mixed Bitcoin mining fleet</b> on your local network — Antminer (Braiins OS, Vnish, stock cgminer), Bitaxe and NerdQAxe (AxeOS). No account, no cloud, no server required.</p>
+
+<p><b>Zero configuration</b>: the phone sweeps its local /24 (cgminer port 4028 and the AxeOS HTTP API) and remembers what it finds. An optional, dependency-free Python aggregator adds 7 days of history.</p>
+
+<p><b>Correct units, per firmware</b>: AxeOS and Vnish report GH/s, Braiins reports MH/s — everything is normalised to TH/s. Session best share is shown for every machine, because solo miners care.</p>
+
+<ul>
+<li>Widget with per-machine tiles, filled sparklines and a fleet charge bar</li>
+<li>Plain-language diagnosis: <i>POOL DEAD · BACKUP OFF</i>, <i>HOT 78 °C</i>, <i>62 % OF EXPECTED</i>, <i>SILENT FOR 12 MIN</i></li>
+<li>A silent machine keeps its last values, greyed, with the age of the silence — never an ambiguous zero</li>
+<li>Solo lottery gauge: expected time to a block from live network difficulty, best share as a fraction of difficulty</li>
+<li>Notifications: silent machine, overheating, dead pool, collapsed hashrate, rejected shares — and <b>new best-share records</b></li>
+<li>Adjustable alert thresholds</li>
+<li>Braiins OS restart and error log through its REST API, credentials encrypted with the Android Keystore</li>
+<li>AxeOS fine tuning (frequency, voltage, fan) within vendor limits, dry-run by default, automatic rollback if it overheats or hashrate drops</li>
+<li>Quick Settings tile with the fleet total</li>
+<li>History screen (6 h / 24 h / 7 days) — gaps stay gaps, never drawn as zero</li>
+<li>Signed in-app updates from GitHub releases</li>
+</ul>
+
+<p>Deliberately refused: firmware flashing, factory reset, any setting beyond vendor limits.</p>
+
+<p>No dependencies, no trackers, no analytics. MIT licence.</p>

@@ -112,7 +112,9 @@ class Surveillance : BroadcastReceiver() {
     private fun verifier(ctx: Context) {
         if (!actif(ctx) || !notificationsAutorisees(ctx)) return
         val json = Collecte.obtenir(ctx, permettreBalayage = false) ?: return
-        val alertes = analyser(json)
+        Dialogue.charger(ctx)
+        notifierRecords(ctx, json)
+        val alertes = analyser(json, ctx)
         val mgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val maintenant = System.currentTimeMillis() / 1000L
@@ -155,8 +157,50 @@ class Surveillance : BroadcastReceiver() {
 
     data class Alerte(val cle: String, val titre: String, val texte: String)
 
+    /**
+     * Le moment qui compte en solo : une machine bat sa meilleure share. Premier passage : on
+     * mémorise sans notifier, pour ne pas annoncer un « record » au premier lancement.
+     */
+    private fun notifierRecords(ctx: Context, json: JSONObject) {
+        if (!Reglages.notifierRecords(ctx) || !notificationsAutorisees(ctx)) return
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val connus = try { JSONObject(prefs.getString("records_vus", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+        val arr = json.optJSONArray("mineurs") ?: return
+        val battus = ArrayList<String>()
+        for (i in 0 until arr.length()) {
+            val m = arr.optJSONObject(i) ?: continue
+            val id = m.optString("id")
+            val rec = maxOf(m.optDouble("record", 0.0), m.optDouble("best_session", 0.0), m.optDouble("best_all", 0.0))
+            if (rec <= 0) continue
+            val ancien = connus.optDouble(id, 0.0)
+            if (ancien > 0 && rec > ancien) {
+                battus.add(m.optString("nom", id).uppercase() + " : " + MinersApi.diff(rec) +
+                    " (avant " + MinersApi.diff(ancien) + ")")
+            }
+            if (rec > ancien) connus.put(id, rec)
+        }
+        prefs.edit().putString("records_vus", connus.toString()).apply()
+        if (battus.isEmpty()) return
+        canal(ctx)
+        val mgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val ouvrir = PendingIntent.getActivity(ctx, 0, Intent(ctx, DetailActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        mgr.notify(7002, Notification.Builder(ctx, CANAL)
+            .setSmallIcon(R.drawable.ic_notif)
+            .setContentTitle("🏆 Nouveau record")
+            .setContentText(battus.first())
+            .setStyle(Notification.BigTextStyle().bigText(battus.joinToString("\n")))
+            .setContentIntent(ouvrir)
+            .setAutoCancel(true)
+            .build())
+    }
+
     /** Règles d'alerte, testées sur le JSON normalisé. */
-    fun analyser(json: JSONObject): List<Alerte> {
+    fun analyser(json: JSONObject, ctx: Context): List<Alerte> {
+        val silenceS = Reglages.silenceAlerteS(ctx)
+        val tempMax = Reglages.tempAlerte(ctx)
+        val debitMin = Reglages.debitMin(ctx)
+        val rejetMax = Reglages.rejetMax(ctx)
         val out = ArrayList<Alerte>()
         val arr = json.optJSONArray("mineurs") ?: return out
         for (i in 0 until arr.length()) {
@@ -166,26 +210,33 @@ class Surveillance : BroadcastReceiver() {
             val enLigne = m.optBoolean("online", false)
             val vu = m.optInt("vu_s", 0)
             if (!enLigne) {
-                if (vu >= SILENCE_ALERTE_S) out.add(
+                if (vu >= silenceS) out.add(
                     Alerte("muet_$id", "$nom ne répond plus", Dialogue.silence(vu))
                 )
                 continue
             }
             val temp = m.optDouble("temp_c", 0.0)
-            if (temp >= TEMP_ALERTE_C) out.add(
+            if (temp >= tempMax) out.add(
                 Alerte("chaud_$id", "$nom surchauffe", "${MinersApi.entier(temp)} °C")
             )
             val ths = m.optDouble("ths", 0.0)
             val attendu = m.optDouble("attendu_ths", 0.0)
-            if (ths <= 0.0) out.add(
+            if (m.optString("pool_etat") == "mort") out.add(
+                Alerte("poolmort_$id", "$nom : pool mort",
+                    when (m.optString("secours")) {
+                        "désactivé" -> "pool principal injoignable, secours désactivé"
+                        "absent" -> "pool principal injoignable, aucun secours"
+                        else -> "pool principal injoignable"
+                    })
+            ) else if (ths <= 0.0) out.add(
                 Alerte("nul_$id", "$nom ne produit plus", "0 TH/s — pool ou chaîne ?")
-            ) else if (attendu > 0 && ths < attendu * 0.5) out.add(
+            ) else if (attendu > 0 && ths < attendu * debitMin) out.add(
                 Alerte("bas_$id", "$nom sous-performe",
                     "${MinersApi.deux(ths)} TH/s pour ${MinersApi.deux(attendu)} attendus")
             )
             val acc = m.optInt("acc", 0)
             val rej = m.optInt("rej", 0)
-            if (acc + rej > 20 && rej.toDouble() / (acc + rej) > REJET_ALERTE) out.add(
+            if (acc + rej > 20 && rej.toDouble() / (acc + rej) > rejetMax) out.add(
                 Alerte("rej_$id", "$nom rejette", "$rej sur ${acc + rej} shares")
             )
             if (m.has("fan_rpm") && m.optInt("fan_rpm", 0) == 0 && ths > 0.0) out.add(

@@ -83,6 +83,13 @@ object Controles {
             "(Braiins : Miner → Restart ; Vnish : Mining → Restart)"
 
     fun redemarrerCgminer(ctx: Context, ip: String): Resultat {
+        // Braiins OS avec identifiants enregistrés : la seule voie d'écriture qui marche (API REST)
+        val id = Coffre.lire(ctx, ip)
+        if (id != null) {
+            if (!modeReel(ctx)) return Resultat(true, "à blanc — PUT /api/v1/actions/restart non envoyé")
+            val r = Braiins.redemarrer(ip, id)
+            return Resultat(r.ok, r.message)
+        }
         if (!modeReel(ctx)) return Resultat(true, "à blanc — restart non envoyé", "{\"command\":\"restart\"}")
         val d = Dialogue.socketCgminer(ip, 4028, "{\"command\":\"restart\"}")
         val refus = refusCgminer(d)

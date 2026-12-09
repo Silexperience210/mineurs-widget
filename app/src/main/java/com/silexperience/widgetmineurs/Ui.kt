@@ -80,7 +80,7 @@ object Ui {
 
     // ── textes ──────────────────────────────────────────────────────────
     fun etiquette(ctx: Context, texte: String, couleur: Int = TEXTE_3): TextView = TextView(ctx).apply {
-        text = texte.uppercase()
+        text = Tr.t(texte).uppercase()
         setTextColor(couleur)
         textSize = 10f
         letterSpacing = 0.12f
@@ -90,7 +90,7 @@ object Ui {
 
     fun valeur(ctx: Context, texte: String, taille: Float = 15f, couleur: Int = TEXTE, mono: Boolean = true): TextView =
         TextView(ctx).apply {
-            text = texte
+            text = Tr.t(texte)
             setTextColor(couleur)
             textSize = taille
             typeface = if (mono) mono(ctx, gras = taille >= 18f) else sans(ctx, moyen = true)
@@ -99,7 +99,7 @@ object Ui {
 
     fun texte(ctx: Context, texte: String, taille: Float = 12f, couleur: Int = TEXTE_2): TextView =
         TextView(ctx).apply {
-            text = texte
+            text = Tr.t(texte)
             setTextColor(couleur)
             textSize = taille
             typeface = sans(ctx)
@@ -109,7 +109,7 @@ object Ui {
 
     /** Pilule d'état : petite, mono, fond teinté. */
     fun pilule(ctx: Context, texte: String, teinte: Int): TextView = TextView(ctx).apply {
-        text = texte.uppercase()
+        text = Tr.t(texte).uppercase()
         setTextColor(teinte)
         textSize = 10f
         letterSpacing = 0.06f
@@ -134,7 +134,7 @@ object Ui {
     // ── boutons ─────────────────────────────────────────────────────────
     fun bouton(ctx: Context, libelle: String, principal: Boolean = false, action: () -> Unit): TextView =
         TextView(ctx).apply {
-            text = libelle
+            text = Tr.t(libelle)
             textSize = 12.5f
             typeface = sans(ctx, moyen = true)
             gravity = Gravity.CENTER

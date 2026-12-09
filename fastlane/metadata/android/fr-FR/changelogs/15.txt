@@ -1,0 +1,8 @@
+4.0
+• Braiins OS : redémarrage du minage et journal d'erreurs de la machine (API REST, identifiants chiffrés sur le téléphone)
+• Pool mort affiché comme tel : POOL MORT · SECOURS OFF au lieu d'un 0 TH/s muet
+• Notification de nouveau record de meilleure share
+• Écran Historique : 6 h / 24 h / 7 jours depuis l'agrégateur
+• Seuils d'alerte réglables
+• Tuile de réglages rapides avec le total du parc
+• Interface en anglais sur les téléphones non francophones

@@ -15,12 +15,32 @@ Braiins OS, Antminer S19 sous Vnish, NerdQAxe++, Bitaxe BM1368) :
 ![Le widget sur l'écran d'accueil](docs/widget-reel.jpg)
 
 > **EN** — A native Android home-screen widget for a mixed Bitcoin mining fleet (Antminer/Braiins/Vnish,
-> Bitaxe/NerdQAxe/AxeOS). Install the APK, tap *Rechercher mes mineurs*: the phone scans its own LAN,
-> finds the machines and normalises the four different hashrate units. No server required (optional
-> aggregator for long history). Kotlin, no third-party dependency, MIT.
+> Bitaxe/NerdQAxe/AxeOS). The app speaks English on any non-French phone. **[English README →](README.en.md)**
 
 > La maquette d'origine, qui a servi à valider la mise en page avant de coder, est dans
 > `docs/apercu-widget.jpg`.
+
+## Nouveautés 4.0
+
+- **Braiins OS piloté pour de vrai** : le port 4028 de Braiins refuse toute écriture (mesuré). L'app
+  passe donc par son API REST : redémarrage du minage et lecture du journal d'erreurs de la machine
+  (« Pourquoi il s'arrête ? »). Les identifiants sont **testés auprès de la machine avant d'être
+  enregistrés**, puis chiffrés en AES-GCM par une clé du **Keystore Android** qui ne quitte jamais la
+  puce de sécurité. Aucune dépendance (pas d'androidx).
+- **Pool mort affiché comme tel** : la machine sait que son pool est mort ; la tuile le dit
+  (`POOL MORT · SECOURS OFF`) au lieu d'un `0 TH/s` sans explication. Lu sur `pools` (cgminer) et
+  `isUsingFallbackStratum` (AxeOS), en direct comme via l'agrégateur.
+- **Nouveau record** : notification quand une machine bat sa meilleure share. Au premier passage,
+  l'app mémorise sans notifier, pour ne pas annoncer de faux records.
+- **Historique 6 h / 24 h / 7 jours** : l'agrégateur écrit une mesure par minute et par machine dans
+  un SQLite (bibliothèque standard), purgé à 8 jours, servi par `/historique.json`. Les trous restent
+  des trous, jamais tracés à zéro, et la période antérieure à la première mesure n'est pas comptée
+  comme du silence.
+- **Seuils d'alerte réglables** : température, délai de silence, débit minimum, rejets tolérés. Une
+  seule source pour la teinte des tuiles et pour les notifications.
+- **Tuile de réglages rapides** : total du parc et machines en ligne dans le volet de notifications.
+- **Anglais** sur tout téléphone non francophone, nombres compris (`37.60` / `1,629`). Métadonnées
+  F-Droid/IzzyOnDroid dans `fastlane/`.
 
 ## Une seule surface de design
 
@@ -155,6 +175,19 @@ leurs courbes respirent.
 
 L'adresse de l'agrégateur se règle dans l'app (champ en bas), par défaut
 `http://192.168.1.10:8792/miners.json` (adresse de votre agrégateur — à saisir dans l'app).
+
+## Historique long
+
+`GET /historique.json?periode=6h|24h|7j&points=144` (agrégateur) :
+
+```json
+{"periode_s": 86400, "pas_s": 600,
+ "total":  [[1765300000, 39.4], [1765300600, null], ...],
+ "series": {"s19pro": [[1765300000, 17.9], ...], "bitaxe": [...]}}
+```
+
+`null` = aucune mesure dans la tranche (machine muette ou agrégateur arrêté). Variables :
+`MINEURS_HISTO` (chemin du SQLite), `MINEURS_HISTO_PAS_S` (pas d'écriture, 60 s par défaut).
 
 ## Contrat de l'API
 

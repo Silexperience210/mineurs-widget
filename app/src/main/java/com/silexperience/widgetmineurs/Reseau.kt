@@ -101,9 +101,9 @@ object Reseau {
         return when {
             ans >= 1000 -> MinersApi.entier(ans) + " ANS"
             ans >= 10 -> MinersApi.entier(ans) + " ANS"
-            ans >= 1 -> String.format(java.util.Locale.FRANCE, "%.1f ANS", ans)
+            ans >= 1 -> String.format(Tr.locale(), "%.1f ANS", ans)
             secondes >= 86400 -> MinersApi.entier(secondes / 86400) + " J"
-            secondes >= 3600 -> String.format(java.util.Locale.FRANCE, "%.1f H", secondes / 3600)
+            secondes >= 3600 -> String.format(Tr.locale(), "%.1f H", secondes / 3600)
             else -> MinersApi.entier(secondes / 60) + " MIN"
         }
     }

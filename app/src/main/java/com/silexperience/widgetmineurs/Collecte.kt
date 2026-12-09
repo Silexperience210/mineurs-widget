@@ -180,6 +180,24 @@ object Collecte {
             val pool = st.optString("URL", "")
             if (pool.isNotBlank()) out.put("pool", pool)
         }
+        // état du pool : la machine sait si son pool est mort, c'est la meilleure explication d'un 0 TH/s
+        Dialogue.socketCgminer(m.ip, m.port, "{\"command\":\"pools\"}")?.optJSONArray("POOLS")?.let { arr ->
+            val vrais = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                .filter { !it.optString("URL").contains("devfee", true) }
+            if (vrais.isNotEmpty()) {
+                val principal = vrais.first()
+                out.put("pool", principal.optString("URL").removePrefix("stratum+tcp://").removePrefix("stratum+ssl://"))
+                val vivant = vrais.any { it.optString("Status") == "Alive" && it.optBoolean("Stratum Active") } ||
+                    principal.optString("Status") == "Alive"
+                out.put("pool_etat", if (vivant) "vivant" else "mort")
+                val autres = vrais.drop(1)
+                out.put("secours", when {
+                    autres.isEmpty() -> "absent"
+                    autres.any { it.optString("Status") == "Alive" } -> "disponible"
+                    else -> "désactivé"
+                })
+            }
+        }
         return out
     }
 

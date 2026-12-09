@@ -1,5 +1,6 @@
 package com.silexperience.widgetmineurs
 
+import android.content.Context
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -10,6 +11,17 @@ import java.net.Socket
  * notifications, pour qu'une même situation se lise partout pareil.
  */
 object Dialogue {
+
+    // Seuils en vigueur, rechargés depuis les réglages avant chaque rendu (voir [charger]).
+    private var tempMax = Reglages.TEMP_DEFAUT.toDouble()
+    private var debitMin = Reglages.DEBIT_DEFAUT_PCT / 100.0
+    private var rejetMax = Reglages.REJET_DEFAUT_PCT / 100.0
+
+    fun charger(ctx: Context) {
+        tempMax = Reglages.tempAlerte(ctx)
+        debitMin = Reglages.debitMin(ctx)
+        rejetMax = Reglages.rejetMax(ctx)
+    }
 
     fun silence(secondes: Int): String = when {
         secondes < 90 -> "muet depuis ${secondes} s"
@@ -28,20 +40,29 @@ object Dialogue {
         if (!enLigne) return if (vu > 0) silence(vu) else "injoignable"
 
         val temp = m.optDouble("temp_c", 0.0)
-        if (temp >= Surveillance.TEMP_ALERTE_C) return "CHAUD ${MinersApi.entier(temp)} °C"
+        if (temp >= tempMax) return "CHAUD ${MinersApi.entier(temp)} °C"
+
+        // le pool d'abord : c'est la cause la plus fréquente d'un débit nul, et la machine la connaît
+        if (m.optString("pool_etat") == "mort") {
+            return when (m.optString("secours")) {
+                "désactivé" -> "POOL MORT · SECOURS OFF"
+                "absent" -> "POOL MORT · SANS SECOURS"
+                else -> "POOL MORT"
+            }
+        }
 
         val ths = m.optDouble("ths", 0.0)
         if (ths <= 0.0) return "0 TH/S — POOL ?"
 
         val attendu = m.optDouble("attendu_ths", 0.0)
-        if (attendu > 0 && ths < attendu * 0.5) {
+        if (attendu > 0 && ths < attendu * debitMin) {
             val pct = ((ths / attendu) * 100).toInt()
             return "$pct % DU DÉBIT ATTENDU"
         }
 
         val acc = m.optInt("acc", 0)
         val rej = m.optInt("rej", 0)
-        if (acc + rej > 20 && rej.toDouble() / (acc + rej) > Surveillance.REJET_ALERTE) {
+        if (acc + rej > 20 && rej.toDouble() / (acc + rej) > rejetMax) {
             return "$rej REJETÉES"
         }
 

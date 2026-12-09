@@ -62,6 +62,7 @@ class DetailActivity : Activity() {
             setBackgroundColor(Ui.FOND)
             addView(racine)
         })
+        window.decorView.post { Tr.arbre(window.decorView) }
         Surveillance.planifier(this)
     }
 
@@ -153,7 +154,7 @@ class DetailActivity : Activity() {
         return l
     }
 
-    private fun libelleVeille(): String = if (Surveillance.actif(this)) "⚡ Veille active" else "Activer la veille"
+    private fun libelleVeille(): String = Tr.t(if (Surveillance.actif(this)) "⚡ Veille active" else "Activer la veille")
 
     private fun piedDePage(): LinearLayout {
         val c = Ui.colonne(this)
@@ -201,6 +202,18 @@ class DetailActivity : Activity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { marginStart = Ui.dp(this@DetailActivity, 8f) })
         c.addView(actions)
+
+        // seconde rangée : historique long et seuils d'alerte
+        val ecrans = Ui.ligne(this)
+        ecrans.setPadding(0, Ui.dp(this, 8f), 0, 0)
+        ecrans.addView(Ui.bouton(this, "Historique") {
+            startActivity(Intent(this, HistoriqueActivity::class.java))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            .apply { marginEnd = Ui.dp(this@DetailActivity, 8f) })
+        ecrans.addView(Ui.bouton(this, "Seuils d'alerte") {
+            startActivity(Intent(this, ReglagesActivity::class.java))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        c.addView(ecrans)
         return c
     }
 
@@ -292,6 +305,7 @@ class DetailActivity : Activity() {
     }
 
     private fun charger() {
+        Dialogue.charger(this)
         Thread {
             val json = Collecte.obtenir(this)
             if (json != null) MinersApi.cache(this, json)
@@ -305,6 +319,7 @@ class DetailActivity : Activity() {
     }
 
     private fun afficher(json: JSONObject?, reseau: Reseau.Chiffres?) {
+        window.decorView.post { Tr.arbre(window.decorView) }
         corps.removeAllViews()
         if (json == null) {
             total.text = "—"
@@ -359,7 +374,7 @@ class DetailActivity : Activity() {
             val spb = Reseau.secondesParBloc(reseau.difficulte, totalThs)
             val chance = Reseau.chanceParAn(spb)
             loterieTitre.text = "1 BLOC / " + Reseau.duree(spb)
-            loterieSous.text = String.format(java.util.Locale.FRANCE, "%.2f", chance) +
+            loterieSous.text = String.format(Tr.locale(), "%.2f", chance) +
                 " % de chance par an · ≈" + MinersApi.entier(Reseau.satsParJour(spb)) + " sats/jour attendus"
             val jackpot = if (reseau.prixUsd > 0)
                 "JACKPOT 3,125 BTC ≈ " + MinersApi.entier(3.125 * reseau.prixUsd) + " $"
@@ -486,6 +501,6 @@ class DetailActivity : Activity() {
     }
 
     private fun toast(msg: String) {
-        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, Tr.t(msg), android.widget.Toast.LENGTH_SHORT).show()
     }
 }

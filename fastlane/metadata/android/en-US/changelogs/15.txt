@@ -1,0 +1,8 @@
+4.0
+• Braiins OS: restart mining and read the machine's error log (REST API, credentials encrypted on the phone)
+• Dead pool shown as such: POOL DEAD · BACKUP OFF instead of a bare 0 TH/s
+• New best-share record notification
+• History screen: 6 h / 24 h / 7 days from the aggregator
+• Adjustable alert thresholds
+• Quick Settings tile with the fleet total
+• English interface on non-French phones
