@@ -76,6 +76,49 @@ object MinersApi {
         return entier(v)
     }
 
+    /**
+     * Charge du parc : chaque machine comparée à SON attendu. Additionner le débit de tout le parc et
+     * le diviser par l'attendu des seules machines qui en annoncent un gonflait le ratio (167 % mesuré,
+     * affiché 100 %). Sans aucun attendu : part des machines qui répondent.
+     */
+    fun chargeParc(arr: org.json.JSONArray?, parc: Int, enLigne: Int): Double {
+        var reel = 0.0; var attendu = 0.0
+        if (arr != null) for (i in 0 until arr.length()) {
+            val m = arr.optJSONObject(i) ?: continue
+            val a = m.optDouble("attendu_ths", 0.0)
+            if (a > 0) { attendu += a; if (m.optBoolean("online", true)) reel += m.optDouble("ths", 0.0) }
+        }
+        return when {
+            attendu > 0.1 -> reel / attendu
+            parc > 0 -> enLigne.toDouble() / parc
+            else -> 0.0
+        }
+    }
+
+    /**
+     * Puissance du parc, honnête : « ≈ » si une valeur est estimée, « · 3/4 » si des machines en ligne
+     * n'en donnent aucune (S19 Vnish). null si personne ne la mesure.
+     */
+    fun wattsParc(arr: org.json.JSONArray?): String? {
+        var w = 0.0; var avec = 0; var enLigne = 0; var estime = false
+        if (arr != null) for (i in 0 until arr.length()) {
+            val m = arr.optJSONObject(i) ?: continue
+            if (!m.optBoolean("online", true)) continue
+            enLigne++
+            val x = m.optDouble("watts", 0.0)
+            if (x > 0) { w += x; avec++; if (m.optBoolean("watts_estime")) estime = true }
+        }
+        if (avec == 0) return null
+        return (if (estime) "≈" else "") + entier(w) + " W" + (if (avec < enLigne) " · $avec/$enLigne" else "")
+    }
+
+    /** Récompense de bloc actuelle (3,125 BTC depuis avril 2024), au format de la langue. */
+    fun recompense(): String = String.format(Tr.locale(), "%.3f", 3.125)
+
+    /** « 109 W » mesuré, « ≈504 W » quand le firmware ne fait qu'estimer (Braiins). */
+    fun watts(m: JSONObject): String =
+        (if (m.optBoolean("watts_estime")) "≈" else "") + entier(m.optDouble("watts", 0.0)) + " W"
+
     fun age(secondes: Long): String = when {
         secondes < 90 -> if (Tr.anglais()) "${secondes}s ago" else "il y a ${secondes}s"
         secondes < 5400 -> if (Tr.anglais()) "${secondes / 60} min ago" else "il y a ${secondes / 60} min"

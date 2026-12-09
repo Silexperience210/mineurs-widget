@@ -363,11 +363,7 @@ class DetailActivity : Activity() {
             attendu += m.optDouble("attendu_ths", 0.0)
             if (m.optDouble("best_session", 0.0) > meilleure) meilleure = m.optDouble("best_session", 0.0)
         }
-        anneau.ratio = when {
-            attendu > 0.1 -> totalThs / attendu
-            parc > 0 -> enLigne.toDouble() / parc
-            else -> 0.0
-        }
+        anneau.ratio = MinersApi.chargeParc(arr, parc, enLigne)
         anneau.libelle = MinersApi.entier(anneau.ratio * 100) + "%"
 
         if (reseau != null && reseau.difficulte > 0 && totalThs > 0) {
@@ -377,8 +373,8 @@ class DetailActivity : Activity() {
             loterieSous.text = String.format(Tr.locale(), "%.2f", chance) +
                 " % de chance par an · ≈" + MinersApi.entier(Reseau.satsParJour(spb)) + " sats/jour attendus"
             val jackpot = if (reseau.prixUsd > 0)
-                "JACKPOT 3,125 BTC ≈ " + MinersApi.entier(3.125 * reseau.prixUsd) + " $"
-            else "JACKPOT 3,125 BTC"
+                "JACKPOT ${MinersApi.recompense()} BTC ≈ " + MinersApi.entier(3.125 * reseau.prixUsd) + " $"
+            else "JACKPOT ${MinersApi.recompense()} BTC"
             val facteur = Reseau.facteur(reseau.difficulte, meilleure)
             loteriePied.text = jackpot + "  ·  meilleure share = 1/" +
                 (if (facteur > 0) MinersApi.entier(facteur) else "—") + " de la difficulté"
@@ -442,7 +438,7 @@ class DetailActivity : Activity() {
         val t = m.optDouble("temp_c", 0.0)
         mesure("temp.", if (t > 0) MinersApi.entier(t) + " °C" else "—")
         val w = m.optDouble("watts", 0.0)
-        mesure("puissance", if (w > 0) MinersApi.entier(w) + " W" else "—")
+        mesure("puissance", if (w > 0) MinersApi.watts(m) else "—")
         mesure("erreurs", if (m.has("hw")) m.optInt("hw").toString() else "—")
         c.addView(mesures)
 

@@ -1,0 +1,4 @@
+4.1
+• Braiins OS : température, puissance estimée (≈) et ventilateurs via l'API REST
+• Charge du parc : chaque machine comparée à son propre débit attendu (le ratio était surévalué)
+• Puissance du parc marquée ≈ si estimée et n/N si partielle

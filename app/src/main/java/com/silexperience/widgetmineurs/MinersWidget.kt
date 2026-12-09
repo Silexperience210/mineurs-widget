@@ -160,11 +160,7 @@ class MinersWidget : AppWidgetProvider() {
                 val b = m.optDouble("best_session", 0.0)
                 if (b > meilleure) meilleure = b
             }
-            val ratio = when {
-                attendu > 0.1 -> total / attendu
-                parc > 0 -> enLigne.toDouble() / parc
-                else -> 0.0
-            }
+            val ratio = MinersApi.chargeParc(json.optJSONArray("mineurs"), parc, enLigne)
             v.setImageViewBitmap(R.id.barre_parc, Effets.barreParc(ctx, ratio))
 
             // ── jauge de loterie : la vérité du solo mineur, pas un rendement ──
@@ -185,8 +181,8 @@ class MinersWidget : AppWidgetProvider() {
                         MinersApi.entier(sats) + " SATS/J"
                 )
                 val jackpot = if (reseau.prixUsd > 0)
-                    "3,125 BTC ≈ " + MinersApi.entier(3.125 * reseau.prixUsd) + " $"
-                else "3,125 BTC"
+                    "${MinersApi.recompense()} BTC ≈ " + MinersApi.entier(3.125 * reseau.prixUsd) + " $"
+                else "${MinersApi.recompense()} BTC"
                 val facteur = Reseau.facteur(reseau.difficulte, meilleureShare)
                 val best = if (facteur > 0)
                     "BEST = 1/" + MinersApi.entier(facteur) + " DE LA DIFF"
@@ -253,7 +249,7 @@ class MinersWidget : AppWidgetProvider() {
             val pied = StringBuilder()
             if (machines.size > TUILES) pied.append("+${machines.size - TUILES} · ")
             pied.append("◆ best session ${MinersApi.diff(meilleure)}")
-            if (watts > 0) pied.append(" · ${MinersApi.entier(watts)} W")
+            MinersApi.wattsParc(json.optJSONArray("mineurs"))?.let { pied.append(" · $it") }
             if (Surveillance.actif(ctx)) pied.append(" · ⚡veille")
             v.texteTr(R.id.foot_txt, pied.toString())
         }
@@ -318,7 +314,7 @@ class MinersWidget : AppWidgetProvider() {
         val t = m.optDouble("temp_c", 0.0)
         if (t > 0) p.add("${MinersApi.entier(t)} °C")
         val w = m.optDouble("watts", 0.0)
-        if (w > 0) p.add("${MinersApi.entier(w)} W")
+        if (w > 0) p.add(MinersApi.watts(m))
         return p.joinToString(" · ")
     }
 }

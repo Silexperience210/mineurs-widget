@@ -19,6 +19,7 @@ import urllib.request
 import concurrent.futures
 import sqlite3
 import urllib.parse
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("MINEURS_PORT", "8792"))
@@ -56,6 +57,24 @@ def charger_parc():
 
 
 MINEURS = charger_parc()
+
+
+def charger_identifiants():
+    """id -> chemin d'un fichier {"username","password"} (clé facultative « identifiants » de la config).
+
+    Le mot de passe ne vit jamais dans la configuration : seulement le CHEMIN d'un fichier à part, à
+    protéger en 600. Sans cette clé, rien ne change : lecture seule par le port 4028.
+    """
+    try:
+        with open(CONFIG) as f:
+            return {m["id"]: os.path.expanduser(m["identifiants"])
+                    for m in json.load(f)["mineurs"] if m.get("identifiants")}
+    except Exception:
+        return {}
+
+
+IDENTIFIANTS = charger_identifiants()
+JETONS = {}        # id -> (jeton, expiration)
 
 # Re-découverte : si une machine configurée se tait, elle a peut-être repris une autre adresse
 # (bail DHCP). On balaie alors le /24 une fois, sans marteler le réseau.
@@ -163,6 +182,65 @@ def etat_pools(pools):
     return url, ("vivant" if vivant else "mort"), secours
 
 
+def braiins_rest(mid, ip, timeout=5.0):
+    """Température, puissance estimée, ventilateurs et débit nominal via l'API REST de Braiins OS.
+
+    Le port 4028 de Braiins n'expose ni température ni puissance (mesuré) ; l'API REST les donne, mais
+    exige une authentification. Rend {} sans identifiants ou en cas d'échec — jamais d'exception.
+    """
+    chemin = IDENTIFIANTS.get(mid)
+    if not chemin:
+        return {}
+
+    def appel(methode, route, corps=None, jeton=None):
+        h = {"Content-Type": "application/json"}
+        if jeton:
+            h["Authorization"] = jeton
+        r = urllib.request.Request(f"http://{ip}{route}", method=methode, headers=h,
+                                   data=json.dumps(corps).encode() if corps is not None else None)
+        with urllib.request.urlopen(r, timeout=timeout) as x:
+            return json.loads(x.read().decode("utf-8", "replace"))
+
+    try:
+        jeton, expire = JETONS.get(mid, (None, 0))
+        if not jeton or time.time() > expire:
+            with open(chemin) as f:
+                cred = json.load(f)
+            rep = appel("POST", "/api/v1/auth/login",
+                        {"username": cred.get("username"), "password": cred.get("password")})
+            jeton = rep["token"]
+            JETONS[mid] = (jeton, time.time() + max(60, int(rep.get("timeout_s") or 3600) - 120))
+        stats = appel("GET", "/api/v1/miner/stats", jeton=jeton)
+        froid = appel("GET", "/api/v1/cooling/state", jeton=jeton)
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            JETONS.pop(mid, None)          # jeton expiré : nouvelle connexion au prochain relevé
+        return {}
+    except Exception:
+        return {}
+
+    sortie = {}
+    t = ((froid.get("highest_temperature") or {}).get("temperature") or {}).get("degree_c")
+    if t:
+        sortie["temp_c"] = round(float(t), 1)
+    # Mesuré : deux sondes de ventilateur rendent ~900 000 tr/min quand les deux autres disent ~2 600.
+    # Un ventilateur de S19 ne dépasse pas ~7 000 tr/min : tout au-delà est écarté, pas moyenné.
+    vitesses = [int(f.get("rpm") or 0) for f in froid.get("fans") or []]
+    plausibles = [v for v in vitesses if 0 < v <= 10000]
+    if plausibles:
+        sortie["fan_rpm"] = max(plausibles)
+    elif vitesses and all(v == 0 for v in vitesses):
+        sortie["fan_rpm"] = 0
+    w = (((stats.get("power_stats") or {}).get("approximated_consumption") or {}).get("watt"))
+    if w:
+        sortie["watts"] = round(float(w), 1)
+        sortie["watts_estime"] = True     # Braiins l'appelle « approximated » : à afficher avec ≈
+    nominal = (((stats.get("miner_stats") or {}).get("nominal_hashrate") or {}).get("gigahash_per_second"))
+    if nominal:
+        sortie["attendu_ths"] = round(float(nominal) / 1e3, 2)
+    return sortie
+
+
 def axeos(ip, port, timeout=4.0):
     try:
         with urllib.request.urlopen(f"http://{ip}:{port}/api/system/info", timeout=timeout) as r:
@@ -194,7 +272,7 @@ def relever():
             entree.pop("vu_s", None)
         else:
             for cle in ("ths", "temp_c", "watts", "acc", "rej", "best_session", "best_all",
-                        "attendu_ths", "fan_rpm", "hw", "pool", "firmware", "pool_etat", "secours"):
+                        "attendu_ths", "fan_rpm", "hw", "pool", "firmware", "pool_etat", "secours", "watts_estime"):
                 if cle in precedent:
                     entree[cle] = precedent[cle]
         if typ == "cgminer":
@@ -240,6 +318,8 @@ def relever():
                     conso = sum(nombre(st.get(f"chain_consumption{i}")) for i in (1, 2, 3))
                     if conso > 0:
                         entree["watts"] = round(conso, 1)
+                # Braiins OS avec identifiants : température, puissance estimée, ventilateurs (REST)
+                entree.update(braiins_rest(mid, ip))
         else:
             d = axeos(ip, port)
             if not d:

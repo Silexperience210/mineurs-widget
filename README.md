@@ -20,6 +20,17 @@ Braiins OS, Antminer S19 sous Vnish, NerdQAxe++, Bitaxe BM1368) :
 > La maquette d'origine, qui a servi à valider la mise en page avant de coder, est dans
 > `docs/apercu-widget.jpg`.
 
+## Nouveautés 4.1
+
+- **Braiins OS : température, puissance et ventilateurs** lus par l'API REST (le port 4028 ne les donne
+  pas). La puissance est une **estimation** du firmware (`approximated_consumption`) : affichée `≈504 W`.
+  Deux sondes de ventilateur du S19 rendent ~900 000 tr/min quand les deux autres disent ~2 600 : tout
+  ce qui dépasse 10 000 tr/min est écarté. Côté agrégateur, clé facultative `"identifiants"` (le
+  **chemin** d'un fichier en 600, jamais le mot de passe dans la config).
+- **Charge du parc corrigée** : chaque machine est comparée à son propre débit attendu. L'ancien calcul
+  divisait le débit de tout le parc par l'attendu des seules machines qui en annoncent un (177 % mesuré).
+- **Puissance du parc honnête** : `≈735 W · 3/4` quand elle est estimée ou partielle.
+
 ## Nouveautés 4.0
 
 - **Braiins OS piloté pour de vrai** : le port 4028 de Braiins refuse toute écriture (mesuré). L'app

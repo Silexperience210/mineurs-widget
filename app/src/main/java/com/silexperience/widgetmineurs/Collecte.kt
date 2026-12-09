@@ -56,7 +56,14 @@ object Collecte {
 
         for (m in parc) {
             val mesure = when (m.type) {
-                "cgminer" -> cgminer(m)
+                "cgminer" -> cgminer(m)?.also { mes ->
+                    // Braiins OS + identifiants enregistrés : température, puissance, ventilateurs (REST)
+                    if (mes.optString("firmware") == "Braiins OS") Coffre.lire(ctx, m.ip)?.let { id ->
+                        val rest = Braiins.mesures(m.ip, id)
+                        val cles = rest.keys()
+                        while (cles.hasNext()) { val k = cles.next(); mes.put(k, rest.get(k)) }
+                    }
+                }
                 else -> axeos(m)
             }
             val entree = JSONObject().apply {

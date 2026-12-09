@@ -196,7 +196,7 @@ class PilotageActivity : Activity() {
         mesure("temp", if (temp > 0) MinersApi.entier(temp) + " °C" else "—",
             if (temp >= 75) Ui.AMBRE else Ui.TEXTE_2)
         val watt = m.optDouble("watts", 0.0)
-        mesure("puissance", if (watt > 0) MinersApi.entier(watt) + " W" else "—")
+        mesure("puissance", if (watt > 0) MinersApi.watts(m) else "—")
         mesure("ventilo t/min", if (m.has("fan_rpm")) m.optInt("fan_rpm").toString() else "—")
         c.addView(mesures)
 

@@ -1,0 +1,5 @@
+4.1
+• Braiins OS: temperature, estimated power (≈) and fan speed via the REST API
+• Fleet load compares each machine to its own expected hashrate (was overstated)
+• Fleet power marked ≈ when estimated and n/N when partial
+• 3.125 BTC formatted per language
