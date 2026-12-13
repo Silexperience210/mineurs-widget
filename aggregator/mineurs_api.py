@@ -10,6 +10,7 @@ Best share : cgminer « Best Share » (session) ; AxeOS « bestSessionDiff » (s
 
 Aucune dépendance hors bibliothèque standard. Lecture seule sur les mineurs.
 """
+import base64
 import json
 import os
 import socket
@@ -466,6 +467,7 @@ def boucle():
             sauver_etat()
             enregistrer_historique()
             surveiller_decouverte()
+            publier()
         except Exception:
             pass
         time.sleep(PERIODE)
@@ -589,6 +591,142 @@ def surveiller_decouverte():
         print(f"[découverte] {len(silencieuses)} machine(s) silencieuse(s) · rien de nouveau sur le réseau", flush=True)
 
 
+
+# ── instantané partagé ───────────────────────────────────────────────────
+def corps_parc():
+    """Le parc dans la forme EXACTE que sert /miners.json.
+
+    Une seule construction pour le LAN et pour le relais : deux copies divergeraient, et le
+    widget afficherait un jour deux vérités selon le chemin qui a répondu.
+    """
+    with VERROU:
+        mineurs = [dict(v) for _, v in sorted(ETAT.items())]
+        hist = {k: list(v) for k, v in HISTORIQUE.items()}
+    en_ligne = [m for m in mineurs if m.get("online")]
+    # les machines trouvées hors configuration (adresse changée, machine ajoutée au réseau)
+    # apparaissent en fin de liste, marquées « auto », pour être visibles au lieu d'être muettes
+    for ip, d in sorted(DECOUVERTS.items()):
+        if any(m.get("ip") == ip for m in mineurs):
+            continue
+        mineurs.append({
+            "id": d["id"], "nom": d["nom"], "ip": ip, "type": d["type"],
+            "online": False, "auto": True, "vu_s": 0,
+            "note": "trouvée sur le réseau mais absente de la configuration",
+        })
+    return {
+        "genere": int(time.time()),
+        "uptime_api_s": int(time.time()) - DEMARRE,
+        "total_ths": round(sum(m.get("ths") or 0 for m in en_ligne), 2),
+        "total_watts": round(sum(m.get("watts") or 0 for m in en_ligne), 0) or None,
+        "en_ligne": len(en_ligne),
+        "parc": len(MINEURS),
+        "mineurs": mineurs,
+        "historique": hist,
+    }
+
+
+# ── push sortant : consulter le parc hors du réseau local ────────────────
+# Le relais est PUBLIC par construction (c'est ce qui permet de le joindre en 4G depuis
+# n'importe quel téléphone). Donc on n'y publie AUCUNE adresse du foyer, et aucune adresse du
+# tout : l'app ne peut pas piloter à distance par ce chemin, elle consulte. C'est le prix de
+# « rien à installer sur le téléphone », et c'est écrit dans l'écran de l'app.
+PUSH = {}
+DERNIER_PUSH = [0.0]
+POINTS_PUSH = 24          # historique tronqué : un message reste petit
+
+
+def charger_push():
+    """Bloc « push » facultatif de la configuration.
+
+    Aucun secret dans la configuration elle-même : seulement le CHEMIN de fichiers en 600
+    (même règle que les identifiants Braiins). Une configuration absente ou incomplète laisse
+    simplement le push éteint — l'agrégateur ne doit jamais refuser de démarrer pour ça.
+    """
+    global PUSH
+    PUSH = {}
+    try:
+        with open(CONFIG) as f:
+            d = json.load(f)
+    except Exception:
+        return
+    p = d.get("push") or {}
+    url = (p.get("url") or "").rstrip("/")
+    topic = p.get("topic") or ""
+    if p.get("topic_fichier"):
+        try:
+            topic = open(os.path.expanduser(p["topic_fichier"])).read().strip()
+        except Exception:
+            print("[push] topic illisible : push désactivé", flush=True)
+            return
+    if not url or not topic:
+        return
+    mdp = ""
+    if p.get("mdp_fichier"):
+        try:
+            mdp = open(os.path.expanduser(p["mdp_fichier"])).read().strip()
+        except Exception:
+            print("[push] mot de passe illisible : push désactivé", flush=True)
+            return
+    PUSH = {"url": url, "topic": topic, "user": p.get("user") or "", "mdp": mdp,
+            "intervalle_s": int(p.get("intervalle_s") or 30)}
+    print(f"[push] relais {url} · toutes les {PUSH['intervalle_s']} s", flush=True)
+
+
+def message_leger(corps):
+    """Ce qui part sur le relais : les chiffres, jamais le plan d'adressage."""
+    mineurs = []
+    for m in corps["mineurs"]:
+        propre = {k: v for k, v in m.items() if k != "ip"}
+        mineurs.append(propre)
+    hist = {}
+    for cle, serie in (corps.get("historique") or {}).items():
+        hist[cle] = list(serie)[-POINTS_PUSH:]
+    return {
+        "genere": corps["genere"],
+        "source": "push",
+        "total_ths": corps["total_ths"],
+        "total_watts": corps["total_watts"],
+        "en_ligne": corps["en_ligne"],
+        "parc": corps["parc"],
+        "mineurs": mineurs,
+        "historique": hist,
+    }
+
+
+def publier():
+    """Pousse l'état vers le relais, sans jamais bloquer ni casser le relevé."""
+    if not PUSH:
+        return
+    maintenant = time.time()
+    if maintenant - DERNIER_PUSH[0] < PUSH["intervalle_s"]:
+        return
+    DERNIER_PUSH[0] = maintenant
+    try:
+        corps = json.dumps(message_leger(corps_parc()), ensure_ascii=False).encode()
+        requete = urllib.request.Request(f"{PUSH['url']}/{PUSH['topic']}", data=corps, method="POST")
+        requete.add_header("Content-Type", "application/json")
+        # Cloudflare bannit l'empreinte « Python-urllib » (403, error code 1010) : un agent
+        # explicite est nécessaire, et il vaut mieux qu'il dise qui il est.
+        requete.add_header("User-Agent", "mineurs-push/1.0")
+        if PUSH["user"]:
+            jeton = base64.b64encode(f"{PUSH['user']}:{PUSH['mdp']}".encode()).decode()
+            requete.add_header("Authorization", "Basic " + jeton)
+        with urllib.request.urlopen(requete, timeout=8) as r:
+            if r.status not in (200, 202):
+                print(f"[push] relais a répondu {r.status}", flush=True)
+    except urllib.error.HTTPError as e:
+        # le code et le corps disent POURQUOI (taille, authentification, droits) — sans eux,
+        # « échec (HTTPError) » oblige à deviner, et on ne devine jamais un refus
+        try:
+            detail = e.read().decode()[:200]
+        except Exception:
+            detail = ""
+        print(f"[push] refusé HTTP {e.code} : {detail} — le LAN continue", flush=True)
+    except Exception as e:
+        # un relais injoignable ne doit pas empêcher le parc d'être relevé et servi en LAN
+        print(f"[push] échec ({type(e).__name__}: {e}) — le LAN continue", flush=True)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -603,32 +741,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def do_GET(self):
-        with VERROU:
-            mineurs = [dict(v) for _, v in sorted(ETAT.items())]
-            hist = {k: list(v) for k, v in HISTORIQUE.items()}
         if self.path.startswith("/miners.json"):
-            en_ligne = [m for m in mineurs if m.get("online")]
-            # les machines trouvées hors configuration (adresse changée, machine ajoutée au réseau)
-            # apparaissent en fin de liste, marquées « auto », pour être visibles au lieu d'être muettes
-            for ip, d in sorted(DECOUVERTS.items()):
-                if any(m.get("ip") == ip for m in mineurs):
-                    continue
-                mineurs.append({
-                    "id": d["id"], "nom": d["nom"], "ip": ip, "type": d["type"],
-                    "online": False, "auto": True, "vu_s": 0,
-                    "note": "trouvée sur le réseau mais absente de la configuration",
-                })
-            corps = {
-                "genere": int(time.time()),
-                "uptime_api_s": int(time.time()) - DEMARRE,
-                "total_ths": round(sum(m.get("ths") or 0 for m in en_ligne), 2),
-                "total_watts": round(sum(m.get("watts") or 0 for m in en_ligne), 0) or None,
-                "en_ligne": len(en_ligne),
-                "parc": len(MINEURS),
-                "mineurs": mineurs,
-                "historique": hist,
-            }
-            self._envoyer(json.dumps(corps, ensure_ascii=False))
+            self._envoyer(json.dumps(corps_parc(), ensure_ascii=False))
         elif self.path.startswith("/evenements.json"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             try:
@@ -657,5 +771,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     charger_etat()
+    charger_push()
     threading.Thread(target=boucle, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

@@ -215,9 +215,9 @@ class DetailActivity : Activity() {
         val distante = MinersApi.urlDistante(this)
         val champD = EditText(this).apply {
             setText(distante)
-            hint = if (MinersApi.jeton(this@DetailActivity).isNotBlank())
-                "jeton enregistré — colle un nouveau code pour le changer"
-            else "code d'appairage ou adresse distante"
+            hint = if (MinersApi.pushDefini(this@DetailActivity) || MinersApi.urlDistante(this@DetailActivity).isNotBlank())
+                "parc distant accroché — colle un nouveau code pour changer"
+            else "code d'appairage (ntfy:… ou https://…)"
             setTextColor(Ui.TEXTE)
             setHintTextColor(Ui.TEXTE_3)
             textSize = 11.5f
@@ -232,7 +232,7 @@ class DetailActivity : Activity() {
         l2.addView(Ui.bouton(this, "OK") {
             if (MinersApi.appairer(this@DetailActivity, champD.text.toString())) {
                 relancerWidget(); charger()
-                toast(if (champD.text.toString().isBlank()) "Parc distant détaché" else "Parc distant enregistré")
+                toast(if (champD.text.toString().isBlank()) "Parc distant détaché" else "Parc accroché — plus rien à faire")
             } else {
                 toast("Code non reconnu : attendu http(s)://… ou http(s)://…#jeton")
             }
@@ -442,8 +442,12 @@ class DetailActivity : Activity() {
             setSpan(android.text.style.RelativeSizeSpan(0.42f), i, length, 0)
             setSpan(android.text.style.ForegroundColorSpan(Ui.TEXTE_2), i, length, 0)
         }
-        sousTitre.text = (if (age >= 0) MinersApi.age(age) else "") +
-            (if (direct) " · découverte directe" else " · agrégateur")
+        sousTitre.text = (if (age >= 0) MinersApi.age(age) else "") + when {
+            direct -> " · découverte directe"
+            MinersApi.source(this) == "push" -> " · ⇄ push"
+            MinersApi.source(this) == "distant" -> " · ⇄ distant"
+            else -> " · agrégateur"
+        }
         piluleEtat.text = "$enLigne/$parc en ligne"
         piluleEtat.setTextColor(if (enLigne == parc && parc > 0) Ui.VERT else Ui.AMBRE)
 

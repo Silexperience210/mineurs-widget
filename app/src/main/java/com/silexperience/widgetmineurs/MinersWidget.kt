@@ -145,6 +145,7 @@ class MinersWidget : AppWidgetProvider() {
             val origine = when {
                 direct -> " · direct"
                 MinersApi.source(ctx) == "distant" -> " · ⇄ distant"
+                MinersApi.source(ctx) == "push" -> " · ⇄ push"
                 else -> ""
             }
             v.texteTr(R.id.maj_txt, (if (age >= 0) MinersApi.age(age) else "") + origine)

@@ -20,6 +20,31 @@ Braiins OS, Antminer S19 sous Vnish, NerdQAxe++, Bitaxe BM1368) :
 > La maquette d'origine, qui a servi à valider la mise en page avant de coder, est dans
 > `docs/apercu-widget.jpg`.
 
+## Nouveautés 5.2 — consulter son parc n'importe où, sans rien installer
+
+Le widget d'écran d'accueil ne sert à rien hors du Wi-Fi si le téléphone ne peut pas joindre
+l'agrégateur. Trois chemins, essayés **automatiquement**, dans cet ordre :
+
+1. **LAN** — rien à configurer, temps réel.
+2. **adresse distante** — l'agrégateur exposé (tunnel HTTPS, tailnet…), avec un jeton d'appareil.
+3. **relais de push** — l'agrégateur **publie** son état vers un relais, l'app le lit. Aucun port à
+   ouvrir, aucune surface exposée du foyer, marche en 4G comme à la maison. C'est le chemin qui
+   demande **une seule saisie** puis plus rien.
+
+L'app retient le chemin qui a répondu et le dit en clair : `26s ago · ⇄ push`. Elle ne fait jamais
+semblant : une valeur venue du relais, du LAN ou du cache ne se lit pas pareil.
+
+Ce que le relais transporte, et ce qu'il ne transporte pas : **les chiffres, jamais le plan
+d'adressage**. Aucune adresse IP ne part sur le relais, donc le relais ne permet pas de *piloter* —
+seulement de consulter. Le téléphone reçoit un compte **en lecture seule** : même si le code
+d'appairage fuitait, il ne pourrait rien publier sur le canal.
+
+Côté serveur, la recette complète (ntfy en service utilisateur, tunnel dédié, compte lecture seule,
+publication depuis l'agrégateur) est dans `aggregator/README-push.md`. Deux pièges payés :
+Cloudflare **bannit l'empreinte `Python-urllib`** (403 « error code: 1010 » — poser un agent
+explicite), et l'app doit **regrouper ses relevés** (plusieurs écrans demandent l'état en même temps,
+et le relais répond 429).
+
 ## Nouveautés 5.1 — les règles, et le parc joignable hors du réseau local
 
 - **Écran Règles** (liste dense) : quatre règles — Éco nuit, Garde température, Pool mort, Plafond de

@@ -19,6 +19,9 @@ object MinersApi {
     private const val CLE_CACHE = "cache"
     private const val CLE_URL_DISTANT = "url_distante"
     private const val CLE_JETON = "jeton"
+    private const val CLE_PUSH_BASE = "push_base"
+    private const val CLE_PUSH_TOPIC = "push_topic"
+    private const val CLE_PUSH_AUTH = "push_auth"
     private const val CLE_SOURCE = "source_donnees"
     private const val CLE_SOURCE_T = "source_donnees_t"
 
@@ -71,6 +74,22 @@ object MinersApi {
             setJeton(ctx, "")
             return true
         }
+        // Format « ntfy:<base>/<topic>#<user>:<mot de passe> » : consultation par relais, qui
+        // marche partout sans rien exposer du foyer. Le reste = adresse d'agrégateur directe.
+        if (c.startsWith("ntfy:")) {
+            val reste = c.removePrefix("ntfy:").trim()
+            val adresse = reste.substringBefore('#').trim().trimEnd('/')
+            val auth = if (reste.contains('#')) reste.substringAfter('#').trim() else ""
+            if (!adresse.startsWith("http://") && !adresse.startsWith("https://")) return false
+            if (!adresse.contains('/')) return false
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            prefs.putString(CLE_PUSH_BASE, adresse.substringBeforeLast('/'))
+            prefs.putString(CLE_PUSH_TOPIC, adresse.substringAfterLast('/'))
+            if (auth.isNotBlank()) prefs.putString(CLE_PUSH_AUTH, auth)
+            prefs.putString(CLE_SOURCE, "")
+            prefs.apply()
+            return true
+        }
         val url = c.substringBefore('#').trim()
         if (!url.startsWith("http://") && !url.startsWith("https://")) return false
         setUrlDistante(ctx, url)
@@ -79,7 +98,18 @@ object MinersApi {
         return true
     }
 
-    /** Quelle source a RÉELLEMENT répondu en dernier : « lan », « distant », « direct », « ». */
+    private fun pushBase(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_PUSH_BASE, "") ?: ""
+
+    private fun pushTopic(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_PUSH_TOPIC, "") ?: ""
+
+    private fun pushAuth(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_PUSH_AUTH, "") ?: ""
+
+    fun pushDefini(ctx: Context): Boolean = pushBase(ctx).isNotBlank() && pushTopic(ctx).isNotBlank()
+
+    /** Quelle source a RÉELLEMENT répondu en dernier : « lan », « distant », « push », « direct ». */
     fun source(ctx: Context): String =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_SOURCE, "") ?: ""
 
@@ -90,6 +120,7 @@ object MinersApi {
 
     /** Libellé court pour l'écran et le widget — dit d'où viennent les chiffres. */
     fun sourceLabel(ctx: Context): String = when (source(ctx)) {
+        "push" -> "⇄ PUSH"
         "distant" -> "⇄ DISTANT"
         "lan" -> "LAN"
         "direct" -> "DIRECT"
@@ -100,14 +131,22 @@ object MinersApi {
     private fun chemins(ctx: Context): List<Pair<String, String>> {
         val lan = url(ctx)
         val dist = urlDistante(ctx)
+        val push = pushDefini(ctx)
         val l = ArrayList<Pair<String, String>>()
-        if (source(ctx) == "distant" && dist.isNotBlank()) {
-            l.add("distant" to dist)
-            if (lan.isNotBlank()) l.add("lan" to lan)
-        } else {
-            if (lan.isNotBlank()) l.add("lan" to lan)
-            if (dist.isNotBlank()) l.add("distant" to dist)
+        // le chemin qui a marché en dernier passe devant : hors du foyer, inutile de repayer le
+        // délai du réseau local à chaque réveil
+        when (source(ctx)) {
+            "push" -> { if (push) l.add("push" to "ntfy"); if (lan.isNotBlank()) l.add("lan" to lan) }
+            "distant" -> {
+                if (dist.isNotBlank()) l.add("distant" to dist)
+                if (lan.isNotBlank()) l.add("lan" to lan)
+            }
+            else -> {
+                if (lan.isNotBlank()) l.add("lan" to lan)
+                if (dist.isNotBlank()) l.add("distant" to dist)
+            }
         }
+        if (push && l.none { it.first == "push" }) l.add("push" to "ntfy")
         return l
     }
 
@@ -132,16 +171,63 @@ object MinersApi {
      * rapide, pas par une attente de 5 s sur chaque réveil du widget.
      */
     fun fetch(ctx: Context, timeoutMs: Int = 5000): JSONObject? {
+        // Plusieurs écrans demandent l'état au même moment (tableau de bord, widget, règles).
+        // Sans ce garde-fou, trois requêtes partent pour la même seconde et le relais répond 429.
+        val depuis = System.currentTimeMillis() - dernierFetch
+        if (depuis in 0..SEUIL_REUTILISATION_MS) cached(ctx)?.let { return it }
         for ((nom, adresse) in chemins(ctx)) {
             val delai = if (nom == "lan") minOf(timeoutMs, 2500) else timeoutMs
-            val js = lire(ctx, adresse, delai) ?: continue
+            val js = if (nom == "push") lireRelais(ctx, delai) else lire(ctx, adresse, delai)
+            if (js == null) continue
             enregistrerSource(ctx, nom)
+            dernierFetch = System.currentTimeMillis()
             return js
         }
         return null
     }
 
+    /**
+     * Lit le DERNIER état publié sur le relais.
+     *
+     * Le relais tient un journal de messages en JSON, une ligne par événement. On garde le dernier
+     * dont l'événement est « message » et dont le contenu se relit comme l'instantané du parc.
+     * Ce chemin est en LECTURE SEULE côté appareil (l'utilisateur du téléphone n'a pas le droit
+     * d'écrire sur le relais) : une donnée poussée ne peut donc pas venir d'un téléphone.
+     */
+    private fun lireRelais(ctx: Context, timeoutMs: Int): JSONObject? {
+        val base = pushBase(ctx)
+        val topic = pushTopic(ctx)
+        if (base.isBlank() || topic.isBlank()) return null
+        val corps = lireBrut(ctx, "$base/$topic/json?poll=1&since=5m", timeoutMs,
+            authForcee = pushAuth(ctx)) ?: return null
+        android.util.Log.w("mineurs", "relais : " + corps.length + " octets reçus")
+        var dernier: JSONObject? = null
+        for (ligne in corps.lineSequence()) {
+            if (ligne.isBlank()) continue
+            val evenement = try { JSONObject(ligne) } catch (e: Exception) { continue }
+            if (evenement.optString("event") != "message") continue
+            val message = evenement.optString("message")
+            if (message.isBlank()) continue
+            val parc = try { JSONObject(message) } catch (e: Exception) { continue }
+            if (parc.optJSONArray("mineurs") != null) dernier = parc
+        }
+        android.util.Log.w("mineurs", "relais : dernier message " + (dernier != null))
+        return dernier
+    }
+
     private fun lire(ctx: Context, adresse: String, timeoutMs: Int): JSONObject? {
+        val corps = lireBrut(ctx, adresse, timeoutMs, jeton(ctx)) ?: return null
+        return try { JSONObject(corps) } catch (e: Exception) { null }
+    }
+
+    /**
+     * Requête GET texte, avec l'en-tête d'authentification qui convient :
+     * `user:mot de passe` part en Basic (c'est ce qu'attend un relais), tout le reste en `X-Jeton`
+     * (convention de l'agrégateur). Un agent explicite est OBLIGATOIRE : un bord CDN refuse
+     * l'empreinte par défaut de la JVM (Cloudflare répond 403 « error code: 1010 »), et l'échec
+     * ressemble alors à un service absent.
+     */
+    private fun lireBrut(ctx: Context, adresse: String, timeoutMs: Int, authForcee: String): String? {
         var c: HttpURLConnection? = null
         return try {
             c = (URL(adresse).openConnection() as HttpURLConnection).apply {
@@ -149,12 +235,19 @@ object MinersApi {
                 readTimeout = timeoutMs
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/json")
-                val j = jeton(ctx)
-                if (j.isNotBlank()) setRequestProperty("X-Jeton", j)
+                setRequestProperty("User-Agent", "mineurs-app/1.0")
+                if (authForcee.isNotBlank()) {
+                    if (authForcee.contains(':')) setRequestProperty("Authorization", "Basic " +
+                        android.util.Base64.encodeToString(authForcee.toByteArray(), android.util.Base64.NO_WRAP))
+                    else setRequestProperty("X-Jeton", authForcee)
+                }
             }
-            if (c.responseCode !in 200..299) return null
-            val body = c.inputStream.bufferedReader().use { it.readText() }
-            JSONObject(body)
+            val code = c.responseCode
+            if (code !in 200..299) {
+                android.util.Log.w("mineurs", "HTTP $code sur " + adresse.substringBefore('?'))
+                return null
+            }
+            c.inputStream.bufferedReader().use { it.readText() }
         } catch (e: Exception) {
             null
         } finally {
@@ -237,4 +330,8 @@ object MinersApi {
 
     /** Délai de silence à partir duquel une machine est « muette » (3 relevés manqués). */
     const val SILENCE_S = 90L
+
+    /** Un relevé de moins de 15 s n'est pas repayé : le relais publie toutes les 30 s. */
+    private const val SEUIL_REUTILISATION_MS = 15_000L
+    @Volatile private var dernierFetch = 0L
 }

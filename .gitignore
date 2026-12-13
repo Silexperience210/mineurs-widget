@@ -18,3 +18,4 @@ aggregator/mineurs.config.json
 aggregator/etat/
 *.log
 .DS_Store
+*.apk.sha256
