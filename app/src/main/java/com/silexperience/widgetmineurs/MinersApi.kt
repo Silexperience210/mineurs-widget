@@ -255,6 +255,28 @@ object MinersApi {
         }
     }
 
+    /**
+     * Le détail des découpes. Même famille d'adresse que l'agrégateur, autre ressource : on
+     * remplace le dernier segment. Renvoie null hors du réseau local — le résumé poussé sur le
+     * relais reste alors disponible dans le cache (voir [coupesResume]).
+     */
+    fun fetchCoupes(ctx: Context, timeoutMs: Int = 4000): JSONObject? {
+        val candidats = listOf(url(ctx), urlDistante(ctx)).filter { it.isNotBlank() }
+        for (base in candidats) {
+            val adresse = base.substringBeforeLast('/') + "/coupes.json"
+            val corps = lireBrut(ctx, adresse, timeoutMs, jeton(ctx)) ?: continue
+            try {
+                val d = JSONObject(corps)
+                if (d.optJSONObject("machines") != null) return d
+            } catch (e: Exception) {
+            }
+        }
+        return null
+    }
+
+    /** Le résumé des découpes tel qu'il a été poussé (fonctionne hors du foyer). */
+    fun coupesResume(ctx: Context): JSONObject? = cached(ctx)?.optJSONObject("coupes")
+
     // ── formatage ────────────────────────────────────────────────────────
     fun deux(v: Double): String = String.format(Tr.locale(), "%.2f", v)
 

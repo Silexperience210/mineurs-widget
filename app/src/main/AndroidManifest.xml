@@ -35,6 +35,13 @@
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <activity
+            android:name=".CoupesActivity"
+            android:exported="false"
+            android:label="Découpes"
+            android:parentActivityName=".DetailActivity"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <activity
             android:name=".ReglesActivity"
             android:exported="false"
             android:label="Règles"

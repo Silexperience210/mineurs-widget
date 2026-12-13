@@ -672,6 +672,33 @@ def charger_push():
     print(f"[push] relais {url} · toutes les {PUSH['intervalle_s']} s", flush=True)
 
 
+CACHE_RESUME_COUPES = {"t": 0.0, "valeur": None}
+
+
+def resume_coupes():
+    """Résumé des découpes pour le relais : de quoi voir QUIs se tait, même hors du foyer.
+
+    L'analyse complète coûte 20 000 lignes ; on la garde 5 min, et on n'en publie que
+    l'essentiel (épisodes, minutes cumulées, part du temps). L'écran détaillé, lui, ne
+    s'ouvre qu'en réseau local.
+    """
+    maintenant = time.time()
+    if CACHE_RESUME_COUPES["valeur"] is not None and maintenant - CACHE_RESUME_COUPES["t"] < 300:
+        return CACHE_RESUME_COUPES["valeur"]
+    try:
+        analyse = analyser_coupes(4.0, 60)
+    except Exception as e:
+        print(f"[coupes] analyse impossible ({type(e).__name__})", flush=True)
+        return None
+    resume = {}
+    for mid, m in analyse["machines"].items():
+        resume[mid] = {"episodes": m["episodes"], "total_s": m["total_s"],
+                       "plus_longue_s": m["plus_longue_s"], "part_pct": m["part_pct"]}
+    resume["_trous"] = len(analyse["trous_agregateur"])
+    CACHE_RESUME_COUPES.update({"t": maintenant, "valeur": resume})
+    return resume
+
+
 def message_leger(corps):
     """Ce qui part sur le relais : les chiffres, jamais le plan d'adressage."""
     mineurs = []
@@ -690,6 +717,7 @@ def message_leger(corps):
         "parc": corps["parc"],
         "mineurs": mineurs,
         "historique": hist,
+        "coupes": resume_coupes(),
     }
 
 
@@ -725,6 +753,82 @@ def publier():
     except Exception as e:
         # un relais injoignable ne doit pas empêcher le parc d'être relevé et servi en LAN
         print(f"[push] échec ({type(e).__name__}: {e}) — le LAN continue", flush=True)
+
+
+
+# ── découpes : quand une machine se tait, combien de temps, et dans quel état ────
+CACHE_COUPES: dict = {"t": 0.0, "cle": None, "valeur": None}
+
+
+def analyser_coupes(jours=4.0, min_s=60):
+    """Épisodes de silence par machine, lus dans l'historique.
+
+    Une ligne SANS débit veut dire que la machine n'a pas répondu au relevé de cette minute :
+    c'est une découpe. On distingue soigneusement les **trous d'agrégateur** (aucune ligne du
+    tout : le PC était arrêté) des découpes machines — les confondre ferait accuser le matériel
+    pour une coupure de service, ce qui envoie chercher au mauvais endroit pendant des heures.
+
+    La température AVANT la découpe est conservée : c'est elle qui sépare une mise en sécurité
+    thermique d'un décrochage réseau, et c'est la question qu'on se pose en premier.
+    """
+    fin = int(time.time())
+    debut = fin - int(jours * 86400)
+    c = histo_connexion()
+    try:
+        lignes = c.execute(
+            "SELECT id, ts, ths, temp FROM mesures WHERE ts >= ? ORDER BY id, ts", (debut,)).fetchall()
+        horodatages = [r[0] for r in
+                       c.execute("SELECT DISTINCT ts FROM mesures WHERE ts >= ? ORDER BY ts", (debut,))]
+    finally:
+        c.close()
+
+    noms = {m[0]: m[1] for m in MINEURS}
+    series = {}
+    for mid, ts, ths, temp in lignes:
+        series.setdefault(mid, []).append((ts, ths, temp))
+
+    machines = {}
+    for mid, serie in series.items():
+        episodes = []
+        debut_ep = None
+        temp_avant = None
+        for ts, ths, temp in serie:
+            if ths is None:
+                if debut_ep is None:
+                    debut_ep = ts
+                    temp_avant = temp
+            elif debut_ep is not None:
+                episodes.append((debut_ep, ts, ts - debut_ep, temp_avant))
+                debut_ep = None
+        if debut_ep is not None:
+            episodes.append((debut_ep, serie[-1][0], serie[-1][0] - debut_ep, temp_avant))
+        retenus = [e for e in episodes if e[2] >= min_s]
+        total = sum(e[2] for e in retenus)
+        span = (serie[-1][0] - serie[0][0]) if len(serie) > 1 else 1
+        machines[mid] = {
+            "nom": noms.get(mid, mid),
+            "episodes": len(retenus),
+            "total_s": int(total),
+            "plus_longue_s": int(max((e[2] for e in retenus), default=0)),
+            "part_pct": round(100.0 * total / span, 1) if span > 0 else 0.0,
+            "derniers": [{"debut": int(e[0]), "duree_s": int(e[2]), "temp_avant": e[3]}
+                         for e in retenus[-12:]][::-1],
+        }
+
+    trous = []
+    for i in range(1, len(horodatages)):
+        ecart = horodatages[i] - horodatages[i - 1]
+        if ecart > 180:
+            trous.append({"debut": int(horodatages[i - 1]), "duree_s": int(ecart)})
+
+    return {
+        "genere": fin,
+        "debut": debut,
+        "jours": jours,
+        "min_s": min_s,
+        "trous_agregateur": trous[-20:],
+        "machines": machines,
+    }
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -763,6 +867,28 @@ class Handler(BaseHTTPRequestHandler):
                 self._envoyer(json.dumps(lire_historique(secondes, points), ensure_ascii=False))
             except Exception as e:
                 self._envoyer(json.dumps({"erreur": type(e).__name__}), code=500)
+        elif self.path.startswith("/coupes.json"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                jours = max(0.25, min(8.0, float((q.get("jours") or ["4"])[0])))
+            except ValueError:
+                jours = 4.0
+            try:
+                min_s = max(0, min(3600, int((q.get("min_s") or ["60"])[0])))
+            except ValueError:
+                min_s = 60
+            cle = (jours, min_s)
+            # 20 000 lignes à parcourir : on ne le refait pas à chaque ouverture d'écran
+            if CACHE_COUPES["cle"] == cle and time.time() - CACHE_COUPES["t"] < 60:
+                self._envoyer(json.dumps(CACHE_COUPES["valeur"], ensure_ascii=False))
+                return
+            try:
+                valeur = analyser_coupes(jours, min_s)
+            except Exception as e:
+                self._envoyer(json.dumps({"erreur": type(e).__name__}), code=500)
+                return
+            CACHE_COUPES.update({"t": time.time(), "cle": cle, "valeur": valeur})
+            self._envoyer(json.dumps(valeur, ensure_ascii=False))
         elif self.path.startswith("/sante"):
             self._envoyer(json.dumps({"ok": True, "uptime_s": int(time.time()) - DEMARRE}))
         else:

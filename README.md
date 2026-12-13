@@ -20,6 +20,31 @@ Braiins OS, Antminer S19 sous Vnish, NerdQAxe++, Bitaxe BM1368) :
 > La maquette d'origine, qui a servi à valider la mise en page avant de coder, est dans
 > `docs/apercu-widget.jpg`.
 
+## Nouveautés 5.3 — le parc explique son silence, et son coût
+
+- **Écran Découpes** : la réponse à « pourquoi ça retombe muet ? ». Chaque épisode de silence est
+  daté, chronométré, avec la **température d'AVANT** la découpe — de quoi séparer une mise en
+  sécurité thermique d'un décrochage réseau. L'agrégateur expose `/coupes.json` (analyse de
+  l'historique SQLite) et un **résumé part dans le message poussé**, donc l'écran sert aussi hors du
+  foyer, où seul le résumé existe.
+  Mesure sur le parc de référence, 4 jours : **79 épisodes sur le NerdQAxe** (3 h 02 cumulées, 3,4 %
+  du temps, plus longue 21 min, à 49-50 °C donc rien de thermique), 3 sur le S19 88, 1 sur le
+  S19j88, **0 sur le Bitaxe** — et 0 trou d'agrégateur, donc le service n'est pas en cause.
+- **La distinction qui évite d'accuser le matériel** : « machine muette » (l'agrégateur l'a
+  interrogée, elle n'a pas répondu) et « trou d'agrégateur » (aucune ligne : le PC était arrêté) ne
+  sont jamais mélangés — le second est affiché à part, et n'accuse personne.
+- **Le coût réel, sans flatterie** : sous la jauge de loterie, `électricité 4,44 €/jour
+  (1 621 €/an) · espérance 0,88 €/jour · l'électricité coûte 5,0× l'espérance · ces watts chauffent
+  la maison`. Le prix du kWh et le taux €/$ sont réglables dans l'écran Règles : un tarif codé en
+  dur serait faux dès la prochaine facture. La dernière phrase compte — la chaleur n'est pas perdue,
+  et un chiffre présenté sans elle décourage au lieu d'informer.
+- **L'alerte que le veilleur ne pouvait pas donner** : quand le PC cesse de publier, le veilleur
+  côté machine est éteint avec lui. L'app surveille maintenant l'âge du dernier message poussé et
+  prévient elle-même (« le PC ne publie plus »).
+- **Widget** : le pied annonce les machines muettes et les découpes récurrentes (`✂79 nerdqaxe`), en
+  ambre quand ça compte. Le pool mort était déjà signalé (`POOL MORT · SECOURS OFF`) — vérifié dans
+  le code, pas supposé.
+
 ## Nouveautés 5.2 — consulter son parc n'importe où, sans rien installer
 
 Le widget d'écran d'accueil ne sert à rien hors du Wi-Fi si le téléphone ne peut pas joindre

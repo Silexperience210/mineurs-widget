@@ -301,6 +301,23 @@ object Tr {
             "One entry only: after that the app tries the local network first, then the remote address, and keeps whichever answers. Empty field = remote fleet detached.",
         "Hors wifi" to "Off wifi",
         "Seuils" to "Thresholds",
+        "Découpes" to "Dropouts",
+        "Un épisode = une suite de relevés où la machine n'a pas répondu. La température indiquée est celle d'AVANT la découpe." to
+            "An episode is a run of polls the machine did not answer. The temperature shown is the one BEFORE the dropout.",
+        "Découpe" to "Dropout",
+        "aucune découpe sur la période" to "no dropout in the period",
+        "aucune" to "none",
+        "aucune donnée de découpe" to "no dropout data",
+        "le détail demande le réseau local : hors du foyer, seul le résumé poussé est disponible" to
+            "the details need the local network: away from home only the pushed summary is available",
+        "hors du réseau local — résumé poussé par le relais, 4 derniers jours" to
+            "away from the local network — summary pushed by the relay, last 4 days",
+        "trous d'agrégateur" to "aggregator gaps",
+        "Trous d'agrégateur" to "Aggregator gaps",
+        "le service ne relevait pas" to "the service was not polling",
+        "lecture…" to "reading…",
+        "Prix du kWh" to "Price per kWh",
+        "Taux euro-dollar" to "EUR/USD rate",
         "Début plage éco" to "Eco window start",
         "Fin plage éco" to "Eco window end",
     )

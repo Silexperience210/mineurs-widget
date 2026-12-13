@@ -260,12 +260,33 @@ class MinersWidget : AppWidgetProvider() {
                 v.setImageViewBitmap(idSpark(rang), Effets.courbe(ctx, serie, enMarche && ths > 0.0))
             }
 
+            // Le pied porte ce qui ne tient pas sur une tuile, par ordre d'urgence : des
+            // machines muettes d'abord, puis les découpes récurrentes (le diagnostic que
+            // l'app sait maintenant produire), puis le repère habituel.
+            var muettes = 0
+            for (i in 0 until machines.size) if (!machines[i].optBoolean("online", true)) muettes++
+            val coupes = json.optJSONObject("coupes")
+            var pireEpisodes = 0
+            var pireNom = ""
+            coupes?.let { c ->
+                val cles = c.keys()
+                while (cles.hasNext()) {
+                    val k = cles.next()
+                    if (k.startsWith("_")) continue
+                    val v2 = c.optJSONObject(k) ?: continue
+                    val n = v2.optInt("episodes", 0)
+                    if (n > pireEpisodes) { pireEpisodes = n; pireNom = k }
+                }
+            }
             val pied = StringBuilder()
+            if (muettes > 0) pied.append(if (Tr.anglais()) "$muettes silent · " else "$muettes muettes · ")
             if (machines.size > TUILES) pied.append("+${machines.size - TUILES} · ")
-            pied.append("◆ best session ${MinersApi.diff(meilleure)}")
+            pied.append("◆ " + MinersApi.diff(meilleure))
             MinersApi.wattsParc(json.optJSONArray("mineurs"))?.let { pied.append(" · $it") }
-            if (Surveillance.actif(ctx)) pied.append(" · ⚡veille")
+            if (pireEpisodes >= 5) pied.append(if (Tr.anglais()) " · ✂$pireEpisodes $pireNom" else " · ✂$pireEpisodes $pireNom")
+            if (Surveillance.actif(ctx) && pied.length < 46) pied.append(" · ⚡")
             v.texteTr(R.id.foot_txt, pied.toString())
+            if (muettes > 0 || pireEpisodes >= 20) v.setInt(R.id.foot_txt, "setTextColor", AMBRE)
         }
 
         val ouvrir = PendingIntent.getActivity(

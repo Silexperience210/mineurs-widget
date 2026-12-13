@@ -31,6 +31,7 @@ class DetailActivity : Activity() {
     private lateinit var jauge: JaugeLoterie
     private lateinit var jaugeLegende: TextView
     private lateinit var loteriePied: TextView
+    private lateinit var coutReel: TextView
     private lateinit var boutonVeille: TextView
     private var vivant = false
     private lateinit var horizon: HorizonView
@@ -159,6 +160,12 @@ class DetailActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = Ui.dp(this@DetailActivity, 12f) })
 
+        // ce que ça coûte, à côté de ce que ça rapporte — et le fait que ça chauffe
+        coutReel = Ui.texte(this, "", 10.5f, Ui.AMBRE)
+        c.addView(coutReel, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = Ui.dp(this@DetailActivity, 6f) })
+
         return Ui.carteBoite(this, contenu = c)
     }
 
@@ -270,6 +277,10 @@ class DetailActivity : Activity() {
         ecrans.setPadding(0, Ui.dp(this, 8f), 0, 0)
         ecrans.addView(Ui.bouton(this, "Historique") {
             startActivity(Intent(this, HistoriqueActivity::class.java))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            .apply { marginEnd = Ui.dp(this@DetailActivity, 8f) })
+        ecrans.addView(Ui.bouton(this, "Découpes") {
+            startActivity(Intent(this, CoupesActivity::class.java))
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             .apply { marginEnd = Ui.dp(this@DetailActivity, 8f) })
         ecrans.addView(Ui.bouton(this, "Seuils d'alerte") {
@@ -417,6 +428,7 @@ class DetailActivity : Activity() {
             loterieTitre.text = "—"
             loterieSous.text = "lance une recherche pour trouver ton parc"
             loteriePied.text = ""
+            coutReel.text = ""
             jauge.fraction = 0.0
             val c = Ui.colonne(this)
             c.addView(Ui.texte(this, "Aucune machine pour l'instant.", 13f, Ui.TEXTE))
@@ -495,6 +507,11 @@ class DetailActivity : Activity() {
             val facteur = Reseau.facteur(reseau.difficulte, meilleure)
             loteriePied.text = jackpot + "  ·  meilleure share = 1/" +
                 (if (facteur > 0) MinersApi.entier(facteur) else "—") + " de la difficulté"
+
+            val wattsParc = json.optDouble("total_watts", 0.0)
+            val bilan = Cout.bilan(this, wattsParc, Reseau.satsParJour(spb), reseau.prixUsd)
+            coutReel.text = if (bilan != null) Cout.phrase(this, bilan) else ""
+            coutReel.visibility = if (bilan != null) android.view.View.VISIBLE else android.view.View.GONE
             jauge.fraction = if (meilleure > 0) {
                 val log = Math.log10(meilleure / reseau.difficulte)
                 ((log + 12.0) / 12.0).coerceIn(0.02, 1.0)

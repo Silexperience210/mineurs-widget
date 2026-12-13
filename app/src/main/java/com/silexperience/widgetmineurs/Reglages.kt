@@ -25,6 +25,17 @@ object Reglages {
     fun rejetMax(ctx: Context): Double = p(ctx).getInt("seuil_rejet_pct", REJET_DEFAUT_PCT) / 100.0
     fun notifierRecords(ctx: Context): Boolean = p(ctx).getBoolean("notif_records", true)
 
+    // ── ce que l'électricité coûte vraiment ────────────────────────────
+    const val TARIF_KWH_CENT_DEFAUT = 25      // centimes d'euro par kWh
+    const val TAUX_EURO_CENT_DEFAUT = 92      // centimes d'euro pour un dollar
+
+    fun tarifKwhCent(ctx: Context): Int = p(ctx).getInt("tarif_kwh_cent", TARIF_KWH_CENT_DEFAUT)
+    fun tauxEuroCent(ctx: Context): Int = p(ctx).getInt("taux_euro_cent", TAUX_EURO_CENT_DEFAUT)
+
+    fun enregistrerCout(ctx: Context, tarifCent: Int, tauxCent: Int) {
+        p(ctx).edit().putInt("tarif_kwh_cent", tarifCent).putInt("taux_euro_cent", tauxCent).apply()
+    }
+
     fun enregistrer(ctx: Context, temp: Int, silenceMin: Int, debitPct: Int, rejetPct: Int, records: Boolean) {
         p(ctx).edit()
             .putInt("seuil_temp", temp)

@@ -77,15 +77,21 @@ class ReglesActivity : Activity() {
         val plafond = curseur("Plafond de puissance", "W", 300, 2000, s[2])
         val debut = curseur("Début plage éco", "h", 0, 23, s[3])
         val fin = curseur("Fin plage éco", "h", 0, 23, s[4])
+        // le coût réel : deux valeurs qui périment vite, donc réglables plutôt que codées
+        val tarif = curseur("Prix du kWh", "c€", 5, 60, Reglages.tarifKwhCent(this))
+        val taux = curseur("Taux euro-dollar", "c$", 80, 110, Reglages.tauxEuroCent(this))
         val carteSeuils = Ui.colonne(this)
         carteSeuils.addView(temp.vue)
         carteSeuils.addView(facteur.vue)
         carteSeuils.addView(plafond.vue)
         carteSeuils.addView(debut.vue)
         carteSeuils.addView(fin.vue)
+        carteSeuils.addView(tarif.vue)
+        carteSeuils.addView(taux.vue)
         carteSeuils.addView(Ui.texte(this,
             "Le facteur éco s'applique à la fréquence actuelle de chaque machine AxeOS, jamais sous " +
-                "400 MHz. Le plafond de puissance ne coupe rien : il alerte.", 10f, Ui.TEXTE_3))
+                "400 MHz. Le plafond de puissance ne coupe rien : il alerte. Le prix du kWh sert au " +
+                "bilan économique du tableau de bord — il ne déclenche aucune action.", 10f, Ui.TEXTE_3))
         racine.addView(Ui.carteBoite(this, contenu = carteSeuils))
 
         val actions = Ui.ligne(this)
@@ -97,6 +103,7 @@ class ReglesActivity : Activity() {
         actions.addView(Ui.bouton(this, "Enregistrer", principal = true) {
             Regles.enregistrerSeuils(this, temp.valeur(), facteur.valeur(), plafond.valeur(),
                 debut.valeur(), fin.valeur())
+            Reglages.enregistrerCout(this, tarif.valeur(), taux.valeur())
             Regles.journaliser(this, "seuils", "temp ${temp.valeur()} °C · éco ${facteur.valeur()} % · plafond ${plafond.valeur()} W", "")
             android.widget.Toast.makeText(this, Tr.t("Seuils enregistrés"), android.widget.Toast.LENGTH_SHORT).show()
             recreate()

@@ -33,6 +33,14 @@ class Surveillance : BroadcastReceiver() {
 
         /** Seuils — volontairement prudents : mieux vaut un silence qu'une alerte à chaque relevé. */
         const val SILENCE_ALERTE_S = 600        // machine muette depuis 10 min
+
+        /**
+         * Le relais publie toutes les 30 s : 5 min sans message = 10 publications manquées.
+         * Cette alerte-là ne parle PAS des machines : elle dit que le PC (ou son service) est
+         * muet — le cas où le veilleur côté machine ne peut évidemment rien annoncer, puisqu'il
+         * est lui-même éteint.
+         */
+        const val SILENCE_PUBLICATION_S = 300
         const val TEMP_ALERTE_C = 75.0
         const val REJET_ALERTE = 0.02           // plus de 2 % de shares rejetées
 
@@ -202,6 +210,24 @@ class Surveillance : BroadcastReceiver() {
         val debitMin = Reglages.debitMin(ctx)
         val rejetMax = Reglages.rejetMax(ctx)
         val out = ArrayList<Alerte>()
+
+        // ── le PC est-il encore en train de publier ? ──────────────────
+        if (MinersApi.source(ctx) == "push") {
+            val genere = json.optLong("genere", 0L)
+            val age = System.currentTimeMillis() / 1000L - genere
+            if (genere > 0 && age > SILENCE_PUBLICATION_S) {
+                val minutes = (age / 60).toString()
+                out.add(
+                    Alerte(
+                        "pc_muet",
+                        if (Tr.anglais()) "the PC stopped publishing" else "le PC ne publie plus",
+                        if (Tr.anglais()) "last pushed state $minutes min ago"
+                        else "dernier état poussé il y a $minutes min"
+                    )
+                )
+            }
+        }
+
         val arr = json.optJSONArray("mineurs") ?: return out
         for (i in 0 until arr.length()) {
             val m = arr.optJSONObject(i) ?: continue
