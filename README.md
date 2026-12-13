@@ -20,6 +20,32 @@ Braiins OS, Antminer S19 sous Vnish, NerdQAxe++, Bitaxe BM1368) :
 > La maquette d'origine, qui a servi à valider la mise en page avant de coder, est dans
 > `docs/apercu-widget.jpg`.
 
+## Nouveautés 5.1 — les règles, et le parc joignable hors du réseau local
+
+- **Écran Règles** (liste dense) : quatre règles — Éco nuit, Garde température, Pool mort, Plafond de
+  puissance — chacune avec son interrupteur, ses seuils et le **journal de ce qui a réellement
+  déclenché**. Aucune ne contourne la couche d'écriture : mode à blanc par défaut, plafonds lus sur la
+  machine, journal horodaté, annulation de la dernière modification.
+- **La capacité se mesure, elle ne se suppose pas.** Une machine est dite pilotable si sa route
+  `/api/system/info` répond avec une fréquence plausible — pas parce qu'un champ `type` la déclare.
+  L'écran affiche le rapport mesuré (`2/4` sur le parc de référence). Piège payé : filtrer sur `type`
+  marchait en mode direct mais **rendait les deux règles d'écriture totalement inertes** dès que les
+  chiffres venaient de l'agrégateur, dont le JSON ne porte pas ce champ.
+- **Hors du réseau local, une seule saisie.** Un second chemin facultatif (adresse distante) et un
+  **code d'appairage** (`https://…/miners.json#jeton`). L'app interroge le réseau local, puis l'adresse
+  distante, **retient celle qui répond** et l'affiche (`⇄ distant` sur le widget). Rien à installer sur
+  le téléphone, aucun VPN à configurer : le chemin distant est fourni par celui qui héberge
+  l'agrégateur.
+- **La garde température n'arme pas le retour arrière de `Controles`.** Ce retour restaure l'état
+  *précédent*, donc la fréquence la plus haute — celle qui a fait chauffer la machine. La règle gère sa
+  propre hystérésis : −50 MHz, puis restauration quand la machine a refroidi de 4 °C pendant 10 min.
+- **Le plafond de puissance n'écrit rien** : c'est une alerte, et l'écran le dit — pour que personne ne
+  croie avoir armé un coupe-circuit.
+
+Vérifié sur un parc réel, en mode à blanc : le journal a enregistré « appliquée à 2 machine(s),
+2 ignorée(s) » avec les fréquences lues (525 et 650 MHz), puis « fin de plage · 2 machine(s) rendue(s) »,
+et les deux cartes AxeOS étaient **inchangées** après coup (525 / 650 MHz relus par leur propre API).
+
 ## Nouveautés 5.0 — « Horizon des événements »
 
 ![Horizon des événements](docs/horizon.jpg)

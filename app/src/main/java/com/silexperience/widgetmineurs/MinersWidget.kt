@@ -95,7 +95,11 @@ class MinersWidget : AppWidgetProvider() {
         Thread {
             try {
                 val json = Collecte.obtenir(ctx)
-                if (json != null) MinersApi.cache(ctx, json)
+                if (json != null) {
+                    MinersApi.cache(ctx, json)
+                    // les règles n'agissent QUE sur un relevé frais : jamais sur le cache périmé
+                    Regles.evaluer(ctx, json)
+                }
                 val aAfficher = json ?: MinersApi.cached(ctx)
                 for (id in ids) dessiner(ctx, mgr, id, aAfficher)
             } finally {
@@ -136,10 +140,14 @@ class MinersWidget : AppWidgetProvider() {
 
             v.texteTr(R.id.total_ths, MinersApi.deux(total))
             v.texteTr(R.id.online_txt, "$enLigne/$parc en ligne")
-            v.texteTr(
-                R.id.maj_txt,
-                (if (age >= 0) MinersApi.age(age) else "") + if (direct) " · direct" else ""
-            )
+            // la source est dite en clair : une valeur venue du réseau mobile ne se lit pas
+            // comme une valeur du réseau local, et une valeur du cache ne se lit pas comme du direct
+            val origine = when {
+                direct -> " · direct"
+                MinersApi.source(ctx) == "distant" -> " · ⇄ distant"
+                else -> ""
+            }
+            v.texteTr(R.id.maj_txt, (if (age >= 0) MinersApi.age(age) else "") + origine)
 
             // liste des machines, dans l'ordre annoncé par la source
             val machines = ArrayList<JSONObject>()

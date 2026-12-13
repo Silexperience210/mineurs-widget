@@ -208,6 +208,44 @@ class DetailActivity : Activity() {
             .apply { marginStart = Ui.dp(this@DetailActivity, 8f) })
         c.addView(l)
 
+        // ── second chemin : joindre le parc hors du réseau local ──
+        val l2 = Ui.ligne(this)
+        l2.setPadding(0, Ui.dp(this, 10f), 0, 0)
+        l2.addView(Ui.etiquette(this, "Hors wifi"))
+        val distante = MinersApi.urlDistante(this)
+        val champD = EditText(this).apply {
+            setText(distante)
+            hint = if (MinersApi.jeton(this@DetailActivity).isNotBlank())
+                "jeton enregistré — colle un nouveau code pour le changer"
+            else "code d'appairage ou adresse distante"
+            setTextColor(Ui.TEXTE)
+            setHintTextColor(Ui.TEXTE_3)
+            textSize = 11.5f
+            setSingleLine(true)
+            typeface = Ui.mono(this@DetailActivity)
+            background = Ui.forme(this@DetailActivity, 8f, 0xFF10161D.toInt(), Ui.BORDURE)
+            setPadding(Ui.dp(this@DetailActivity, 10f), Ui.dp(this@DetailActivity, 9f),
+                       Ui.dp(this@DetailActivity, 10f), Ui.dp(this@DetailActivity, 9f))
+        }
+        l2.addView(champD, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            .apply { marginStart = Ui.dp(this@DetailActivity, 10f) })
+        l2.addView(Ui.bouton(this, "OK") {
+            if (MinersApi.appairer(this@DetailActivity, champD.text.toString())) {
+                relancerWidget(); charger()
+                toast(if (champD.text.toString().isBlank()) "Parc distant détaché" else "Parc distant enregistré")
+            } else {
+                toast("Code non reconnu : attendu http(s)://… ou http(s)://…#jeton")
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { marginStart = Ui.dp(this@DetailActivity, 8f) })
+        c.addView(l2)
+        c.addView(Ui.texte(this,
+            "Une seule saisie : ensuite l'app interroge le réseau local d'abord, puis l'adresse " +
+                "distante, et retient celle qui répond. Champ vide = parc distant détaché.",
+            10f, Ui.TEXTE_3), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = Ui.dp(this@DetailActivity, 5f) })
+
         c.addView(Ui.texte(this,
             "MAX = meilleure share de la session (k = milliers, M = millions, G = milliards de difficulté). " +
                 "La difficulté réseau, elle, se compte en centaines de milliards de milliards.",
@@ -238,6 +276,10 @@ class DetailActivity : Activity() {
             startActivity(Intent(this, ReglagesActivity::class.java))
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         c.addView(ecrans)
+        c.addView(Ui.bouton(this, "⚙ Règles") {
+            startActivity(Intent(this, ReglesActivity::class.java))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = Ui.dp(this@DetailActivity, 8f) })
         c.addView(Ui.bouton(this, "Journal en direct") {
             startActivity(Intent(this, JournalActivity::class.java))
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -346,7 +388,14 @@ class DetailActivity : Activity() {
         Dialogue.charger(this)
         Thread {
             val json = Collecte.obtenir(this)
-            if (json != null) MinersApi.cache(this, json)
+            if (json != null) {
+                MinersApi.cache(this, json)
+                val declenchees = Regles.evaluer(this, json)
+                if (declenchees.isNotEmpty()) {
+                    val avis = declenchees.first()
+                    handler.post { toast(avis) }
+                }
+            }
             val aAfficher = json ?: MinersApi.cached(this)
             Controles.verifierRetourAuto(this, aAfficher ?: JSONObject())?.let { avis ->
                 handler.post { toast(avis) }

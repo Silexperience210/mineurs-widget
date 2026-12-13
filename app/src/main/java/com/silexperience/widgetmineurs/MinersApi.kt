@@ -11,9 +11,16 @@ object MinersApi {
 
     /** Adresse proposée à titre d'exemple dans l'écran de réglage (jamais utilisée par défaut). */
     const val EXEMPLE_URL = "http://192.168.1.10:8792/miners.json"
+
+    /** Exemple d'adresse distante, jamais utilisée comme valeur par défaut. */
+    const val EXEMPLE_DISTANT = "https://mineurs.exemple.fr/miners.json#jeton"
     private const val PREFS = "widget_mineurs"
     private const val CLE_URL = "url"
     private const val CLE_CACHE = "cache"
+    private const val CLE_URL_DISTANT = "url_distante"
+    private const val CLE_JETON = "jeton"
+    private const val CLE_SOURCE = "source_donnees"
+    private const val CLE_SOURCE_T = "source_donnees_t"
 
     fun url(ctx: Context): String =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_URL, "") ?: ""
@@ -23,6 +30,85 @@ object MinersApi {
 
     fun setUrl(ctx: Context, u: String) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(CLE_URL, u.trim()).apply()
+    }
+
+    // ── second chemin : joindre le parc hors du réseau local ────────────
+    /**
+     * Adresse DISTANTE de l'agrégateur (tunnel HTTPS, adresse de tailnet, agrégateur d'un tiers…).
+     * Facultative : sans elle, l'app se comporte exactement comme avant. Elle est rangée à part de
+     * l'adresse locale pour que les deux puissent coexister — c'est ce qui permet à l'app de
+     * basculer toute seule du canapé au réseau mobile sans que personne ne saisisse rien.
+     */
+    fun urlDistante(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_URL_DISTANT, "") ?: ""
+
+    fun setUrlDistante(ctx: Context, u: String) {
+        val propre = u.trim()
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(CLE_URL_DISTANT, propre)
+            .putString(CLE_SOURCE, "")     // nouvelle adresse : on ne présume pas qu'elle répond
+            .apply()
+    }
+
+    /** Jeton d'appareil envoyé en en-tête sur le chemin distant. Vide = aucun en-tête. */
+    fun jeton(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_JETON, "") ?: ""
+
+    fun setJeton(ctx: Context, j: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(CLE_JETON, j.trim()).apply()
+    }
+
+    /**
+     * Code d'appairage : `URL#JETON` (ou l'URL seule). Une seule saisie, puis l'app n'a plus rien
+     * à demander — c'est le geste « je m'accroche à mes mineurs » et ensuite je consulte partout.
+     * Renvoie true si un code exploitable a été reconnu.
+     */
+    fun appairer(ctx: Context, code: String): Boolean {
+        val c = code.trim()
+        if (c.isBlank()) {
+            // champ vidé = on détache le parc distant, l'app retombe sur le LAN puis le direct
+            setUrlDistante(ctx, "")
+            setJeton(ctx, "")
+            return true
+        }
+        val url = c.substringBefore('#').trim()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+        setUrlDistante(ctx, url)
+        // un code qui ne porte que l'URL ne doit pas effacer un jeton déjà enregistré
+        if (c.contains('#')) setJeton(ctx, c.substringAfter('#').trim())
+        return true
+    }
+
+    /** Quelle source a RÉELLEMENT répondu en dernier : « lan », « distant », « direct », « ». */
+    fun source(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_SOURCE, "") ?: ""
+
+    private fun enregistrerSource(ctx: Context, s: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(CLE_SOURCE, s).putLong(CLE_SOURCE_T, System.currentTimeMillis() / 1000L).apply()
+    }
+
+    /** Libellé court pour l'écran et le widget — dit d'où viennent les chiffres. */
+    fun sourceLabel(ctx: Context): String = when (source(ctx)) {
+        "distant" -> "⇄ DISTANT"
+        "lan" -> "LAN"
+        "direct" -> "DIRECT"
+        else -> if (urlDistante(ctx).isNotBlank() || urlDefinie(ctx)) "HORS LIGNE" else "—"
+    }
+
+    /** Chemins à essayer, celui qui a marché en dernier d'abord (hors Wi-Fi, on ne perd pas 2 s). */
+    private fun chemins(ctx: Context): List<Pair<String, String>> {
+        val lan = url(ctx)
+        val dist = urlDistante(ctx)
+        val l = ArrayList<Pair<String, String>>()
+        if (source(ctx) == "distant" && dist.isNotBlank()) {
+            l.add("distant" to dist)
+            if (lan.isNotBlank()) l.add("lan" to lan)
+        } else {
+            if (lan.isNotBlank()) l.add("lan" to lan)
+            if (dist.isNotBlank()) l.add("distant" to dist)
+        }
+        return l
     }
 
     fun cache(ctx: Context, json: JSONObject) {
@@ -37,19 +123,42 @@ object MinersApi {
         null
     }
 
-    /** Requête bloquante — à appeler hors du fil principal. */
+    /**
+     * Requête bloquante — à appeler hors du fil principal.
+     *
+     * Essaie les chemins dans l'ordre (LAN d'abord, puis distant) et retient celui qui a répondu :
+     * au relevé suivant il passe en tête, donc hors du Wi-Fi l'app ne reperd pas le délai du LAN.
+     * Le premier essai est volontairement court : un LAN absent doit se traduire par un basculement
+     * rapide, pas par une attente de 5 s sur chaque réveil du widget.
+     */
     fun fetch(ctx: Context, timeoutMs: Int = 5000): JSONObject? {
-        if (!urlDefinie(ctx)) return null
+        for ((nom, adresse) in chemins(ctx)) {
+            val delai = if (nom == "lan") minOf(timeoutMs, 2500) else timeoutMs
+            val js = lire(ctx, adresse, delai) ?: continue
+            enregistrerSource(ctx, nom)
+            return js
+        }
+        return null
+    }
+
+    private fun lire(ctx: Context, adresse: String, timeoutMs: Int): JSONObject? {
+        var c: HttpURLConnection? = null
         return try {
-            val c = URL(url(ctx)).openConnection() as HttpURLConnection
-            c.connectTimeout = timeoutMs
-            c.readTimeout = timeoutMs
-            c.requestMethod = "GET"
+            c = (URL(adresse).openConnection() as HttpURLConnection).apply {
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/json")
+                val j = jeton(ctx)
+                if (j.isNotBlank()) setRequestProperty("X-Jeton", j)
+            }
+            if (c.responseCode !in 200..299) return null
             val body = c.inputStream.bufferedReader().use { it.readText() }
-            c.disconnect()
             JSONObject(body)
         } catch (e: Exception) {
             null
+        } finally {
+            try { c?.disconnect() } catch (e: Exception) {}
         }
     }
 

@@ -41,6 +41,7 @@ object Ui {
     const val VERT = 0xFF22C55E.toInt()
     const val AMBRE = 0xFFF59E0B.toInt()
     const val ROUGE = 0xFFEF4444.toInt()
+    const val CYAN = 0xFF4EA8DE.toInt()
 
     private fun d(ctx: Context) = ctx.resources.displayMetrics.density
     fun dp(ctx: Context, v: Float): Int = (d(ctx) * v).toInt()
