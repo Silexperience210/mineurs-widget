@@ -20,6 +20,22 @@ Braiins OS, Antminer S19 sous Vnish, NerdQAxe++, Bitaxe BM1368) :
 > La maquette d'origine, qui a servi à valider la mise en page avant de coder, est dans
 > `docs/apercu-widget.jpg`.
 
+## Correctif 5.3.1 — le total ne dit plus « 0 » quand il ne sait pas
+
+Signalé sur pièce : un parc dont **les quatre machines étaient muettes** affichait **`0,00 TH/s`** en
+haut, au-dessus de tuiles montrant encore 20,57 et 5,26 TH/s. Le grand chiffre venait de `total_ths`,
+que l'agrégateur calcule **sur les seules machines en ligne** — donc zéro dès que tout se tait. C'est
+exactement le « zéro trompeur » que l'app évite sur les tuiles, mais qu'elle commettait sur le total.
+
+Désormais le grand chiffre **somme ce qui est affiché** (une machine muette garde sa dernière valeur
+sur sa carte) et **il dit sa fraîcheur** : `aucun mineur en ligne · dernières valeurs connues`. Même
+règle dans le widget : `aucun en ligne · dernier connu`, chiffre atténué, pied qui compte les muettes.
+L'anneau de charge suit la même décision — sinon « 41 TH/s » et « 0 % » se contredisaient dans le même
+écran — et passe en gris quand la valeur n'est pas fraîche.
+
+Vérifié sur un faux agrégateur qui renvoie le parc réel **entièrement muet** : `40,78 TH/s` +
+`aucun mineur en ligne · dernières valeurs connues` + anneau gris à 100 %, au lieu de `0,00 TH/s`.
+
 ## Nouveautés 5.3 — le parc explique son silence, et son coût
 
 - **Écran Découpes** : la réponse à « pourquoi ça retombe muet ? ». Chaque épisode de silence est

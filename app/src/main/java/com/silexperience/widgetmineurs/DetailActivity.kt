@@ -425,6 +425,7 @@ class DetailActivity : Activity() {
             piluleEtat.text = "HORS LIGNE"
             piluleEtat.setTextColor(Ui.AMBRE)
             anneau.ratio = 0.0
+            anneau.perime = false
             loterieTitre.text = "—"
             loterieSous.text = "lance une recherche pour trouver ton parc"
             loteriePied.text = ""
@@ -444,9 +445,17 @@ class DetailActivity : Activity() {
 
         val parc = json.optInt("parc", 0)
         val enLigne = json.optInt("en_ligne", 0)
-        val totalThs = json.optDouble("total_ths", 0.0)
         val age = (System.currentTimeMillis() / 1000L) - json.optLong("genere", 0L)
         val direct = json.optString("source", "") == "direct"
+
+        // Le total doit être la somme de CE QUI EST AFFICHÉ : une machine muette garde sa dernière
+        // valeur sur sa carte, donc elle compte. Sinon le grand chiffre annonce « 0 TH/s » au-dessus
+        // de tuiles qui montrent 20 TH/s — un zéro est une affirmation, et elle est fausse.
+        val arrMachines = json.optJSONArray("mineurs")
+        val nbMuettes = MinersApi.muettes(arrMachines)
+        val totalThs = if (nbMuettes > 0) MinersApi.totalConnu(arrMachines)
+                       else json.optDouble("total_ths", 0.0)
+        val perime = nbMuettes > 0
 
         // l'unité plus petite que le nombre : le chiffre domine
         total.text = android.text.SpannableString(MinersApi.deux(totalThs) + " TH/s").apply {
@@ -454,12 +463,21 @@ class DetailActivity : Activity() {
             setSpan(android.text.style.RelativeSizeSpan(0.42f), i, length, 0)
             setSpan(android.text.style.ForegroundColorSpan(Ui.TEXTE_2), i, length, 0)
         }
-        sousTitre.text = (if (age >= 0) MinersApi.age(age) else "") + when {
+        // ce qui n'est plus frais est dit AVANT la source : c'est l'information qui manquait
+        val fraicheur = when {
+            enLigne == 0 && parc > 0 -> if (Tr.anglais()) "no miner online · last known values"
+                                       else "aucun mineur en ligne · dernières valeurs connues"
+            perime -> if (Tr.anglais()) "$nbMuettes silent · last known values"
+                      else "$nbMuettes muettes · dernières valeurs connues"
+            else -> if (age >= 0) MinersApi.age(age) else ""
+        }
+        sousTitre.text = fraicheur + when {
             direct -> " · découverte directe"
             MinersApi.source(this) == "push" -> " · ⇄ push"
             MinersApi.source(this) == "distant" -> " · ⇄ distant"
             else -> " · agrégateur"
         }
+        if (perime) total.setTextColor(Ui.TEXTE_2) else total.setTextColor(Ui.TEXTE)
         piluleEtat.text = "$enLigne/$parc en ligne"
         piluleEtat.setTextColor(if (enLigne == parc && parc > 0) Ui.VERT else Ui.AMBRE)
 
@@ -471,7 +489,8 @@ class DetailActivity : Activity() {
             attendu += m.optDouble("attendu_ths", 0.0)
             if (m.optDouble("best_session", 0.0) > meilleure) meilleure = m.optDouble("best_session", 0.0)
         }
-        anneau.ratio = MinersApi.chargeParc(arr, parc, enLigne)
+        anneau.ratio = MinersApi.chargeParc(arr, parc, enLigne, inclureMuettes = perime)
+        anneau.perime = perime
         anneau.libelle = MinersApi.entier(anneau.ratio * 100) + "%"
 
         // trou noir : particules = shares apparues depuis le relevé précédent (jamais inventées)

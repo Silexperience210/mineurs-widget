@@ -131,7 +131,13 @@ class MinersWidget : AppWidgetProvider() {
                 v.setImageViewBitmap(idSpark(i), Effets.courbe(ctx, emptyList(), false))
             }
         } else {
-            val total = json.optDouble("total_ths", 0.0)
+            // même règle que le tableau de bord : le grand chiffre somme CE QUI EST AFFICHÉ.
+            // Une machine muette garde sa dernière valeur sur sa tuile, donc elle compte — sinon
+            // le widget annonce « 0,00 TH/s » au-dessus de tuiles qui affichent 20 TH/s.
+            val arrW = json.optJSONArray("mineurs")
+            val muettesW = MinersApi.muettes(arrW)
+            val total = if (muettesW > 0) MinersApi.totalConnu(arrW)
+                        else json.optDouble("total_ths", 0.0)
             val parc = json.optInt("parc", 0)
             val enLigne = json.optInt("en_ligne", 0)
             val genere = json.optLong("genere", 0L)
@@ -139,7 +145,13 @@ class MinersWidget : AppWidgetProvider() {
             val direct = json.optString("source", "") == "direct"
 
             v.texteTr(R.id.total_ths, MinersApi.deux(total))
-            v.texteTr(R.id.online_txt, "$enLigne/$parc en ligne")
+            v.texteTr(R.id.online_txt, when {
+                enLigne == 0 && parc > 0 -> if (Tr.anglais()) "none online · last known" else "aucun en ligne · dernier connu"
+                muettesW > 0 -> if (Tr.anglais()) "$enLigne/$parc online · $muettesW silent"
+                               else "$enLigne/$parc en ligne · $muettesW muettes"
+                else -> "$enLigne/$parc en ligne"
+            })
+            if (muettesW > 0) v.setInt(R.id.total_ths, "setTextColor", Color.parseColor("#93A1B0"))
             // la source est dite en clair : une valeur venue du réseau mobile ne se lit pas
             // comme une valeur du réseau local, et une valeur du cache ne se lit pas comme du direct
             val origine = when {

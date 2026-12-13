@@ -292,6 +292,14 @@ class AnneauCharge(ctx: android.content.Context) : View(ctx) {
     var ratio: Double = 0.0
         set(valeur) { field = valeur.coerceIn(0.0, 1.0); invalidate() }
 
+    /** true = la valeur vient de dernières mesures connues, pas d'une mesure fraîche. */
+    var perime: Boolean = false
+        set(valeur) {
+            field = valeur
+            avant.color = if (valeur) 0xFF6E7C89.toInt() else Ui.ORANGE
+            invalidate()
+        }
+
     private val fond = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = 0x1FFFFFFF

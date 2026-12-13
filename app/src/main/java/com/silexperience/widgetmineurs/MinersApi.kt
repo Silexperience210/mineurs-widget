@@ -305,12 +305,45 @@ object MinersApi {
      * le diviser par l'attendu des seules machines qui en annoncent un gonflait le ratio (167 % mesuré,
      * affiché 100 %). Sans aucun attendu : part des machines qui répondent.
      */
-    fun chargeParc(arr: org.json.JSONArray?, parc: Int, enLigne: Int): Double {
+    /**
+     * Somme des débits AFFICHABLES : une machine muette garde sa dernière valeur connue dans les
+     * cartes, donc elle doit compter dans le total — sinon le grand chiffre dit « 0 TH/s » au-dessus
+     * de tuiles qui affichent 20 TH/s. Un zéro est une affirmation ; ici on ne sait pas.
+     */
+    fun totalConnu(arr: org.json.JSONArray?): Double {
+        if (arr == null) return 0.0
+        var t = 0.0
+        for (i in 0 until arr.length()) {
+            val m = arr.optJSONObject(i) ?: continue
+            t += m.optDouble("ths", 0.0)
+        }
+        return t
+    }
+
+    /** Nombre de machines qui ne répondent pas (mais dont on garde la dernière valeur). */
+    fun muettes(arr: org.json.JSONArray?): Int {
+        if (arr == null) return 0
+        var n = 0
+        for (i in 0 until arr.length()) {
+            val m = arr.optJSONObject(i) ?: continue
+            if (!m.optBoolean("online", true)) n++
+        }
+        return n
+    }
+
+    /**
+     * Taux de charge du parc. `inclureMuettes` doit suivre ce que le grand chiffre affiche :
+     * montrer « 41 TH/s » en haut et « 0 % » dans l'anneau, c'est se contredire dans le même écran.
+     */
+    fun chargeParc(arr: org.json.JSONArray?, parc: Int, enLigne: Int, inclureMuettes: Boolean = false): Double {
         var reel = 0.0; var attendu = 0.0
         if (arr != null) for (i in 0 until arr.length()) {
             val m = arr.optJSONObject(i) ?: continue
             val a = m.optDouble("attendu_ths", 0.0)
-            if (a > 0) { attendu += a; if (m.optBoolean("online", true)) reel += m.optDouble("ths", 0.0) }
+            if (a > 0) {
+                attendu += a
+                if (m.optBoolean("online", true) || inclureMuettes) reel += m.optDouble("ths", 0.0)
+            }
         }
         return when {
             attendu > 0.1 -> reel / attendu
