@@ -251,9 +251,26 @@ object Tr {
         "4 armées" to "4 armed",
         "Maintenant" to "Now",
         "Pilotables" to "Controllable",
-        "Éco nuit" to "Night eco",
-        "Jour" to "Day",
+        "Heures EDF" to "EDF hours",
+        "Heures pleines — réduit" to "Peak hours — reduced",
+        "Heures creuses — à fond" to "Off-peak — full",
         "Aucune règle active" to "No rule active",
+        "Week-end et jours fériés à fond · réduit en semaine" to
+            "Full on weekends and public holidays · reduced on weekdays",
+        "réduit à 70 % en heures pleines, pleine fréquence en heures creuses" to
+            "70% in peak hours, full frequency in off-peak hours",
+        "Facteur heures pleines" to "Peak-hours factor",
+        "Début heures creuses" to "Off-peak start",
+        "Fin heures creuses" to "Off-peak end",
+        "Heures creuses en semaine (Option Heures Creuses + Week-end)" to
+            "Off-peak hours on weekdays (Off-Peak + Week-End option)",
+        "Il est" to "It is",
+        "heures pleines — fréquence réduite" to "peak hours — reduced frequency",
+        "heures creuses — pleine fréquence" to "off-peak — full frequency",
+        "Heures Creuses + Week-end" to "Off-Peak + Week-End",
+        "Week-end seul" to "Week-End only",
+        "Le facteur heures pleines s'applique à la fréquence pleine de chaque machine AxeOS (mémorisée dès qu'elle est lue, jamais sous 400 MHz). Option Week-end seule : réduit du lundi au vendredi, à fond le week-end et les jours fériés. Heures Creuses + Week-end : les nuits creuses de semaine restent à fond. Le plafond de puissance alerte seulement ; le prix du kWh ne déclenche rien." to
+            "The peak-hours factor applies to each AxeOS machine's full frequency (remembered as soon as it is read, never below 400 MHz). Week-End only: reduced Monday to Friday, full on weekends and public holidays. Off-Peak + Week-End: weekday off-peak nights also stay full. The power cap only alerts; the kWh price triggers nothing.",
         "Garde température" to "Temperature guard",
         "Pool mort" to "Dead pool",
         "Plafond de puissance" to "Power cap",

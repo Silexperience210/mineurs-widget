@@ -73,25 +73,40 @@ class ReglesActivity : Activity() {
         racine.addView(titreSection("Seuils"))
         val s = Regles.seuils(this)
         val temp = curseur("Température de garde", "°C", 60, 90, s[0])
-        val facteur = curseur("Facteur éco nuit", "%", 40, 95, s[1])
+        val facteur = curseur("Facteur heures pleines", "%", 40, 95, s[1])
         val plafond = curseur("Plafond de puissance", "W", 300, 2000, s[2])
-        val debut = curseur("Début plage éco", "h", 0, 23, s[3])
-        val fin = curseur("Fin plage éco", "h", 0, 23, s[4])
+        val debut = curseur("Début heures creuses", "h", 0, 23, s[3])
+        val fin = curseur("Fin heures creuses", "h", 0, 23, s[4])
         // le coût réel : deux valeurs qui périment vite, donc réglables plutôt que codées
         val tarif = curseur("Prix du kWh", "c€", 5, 60, Reglages.tarifKwhCent(this))
         val taux = curseur("Taux euro-dollar", "c$", 80, 110, Reglages.tauxEuroCent(this))
+        val optionHc = CheckBox(this).apply {
+            text = Tr.t("Heures creuses en semaine (Option Heures Creuses + Week-end)")
+            isChecked = Regles.heuresCreusesSemaine(this@ReglesActivity)
+            buttonTintList = android.content.res.ColorStateList.valueOf(
+                if (isChecked) Ui.VERT else Ui.TEXTE_3)
+            setTextColor(Ui.TEXTE_2)
+            textSize = 11.5f
+            setOnCheckedChangeListener { _, coche ->
+                buttonTintList = android.content.res.ColorStateList.valueOf(
+                    if (coche) Ui.VERT else Ui.TEXTE_3)
+            }
+        }
         val carteSeuils = Ui.colonne(this)
         carteSeuils.addView(temp.vue)
         carteSeuils.addView(facteur.vue)
         carteSeuils.addView(plafond.vue)
+        carteSeuils.addView(optionHc)
         carteSeuils.addView(debut.vue)
         carteSeuils.addView(fin.vue)
         carteSeuils.addView(tarif.vue)
         carteSeuils.addView(taux.vue)
         carteSeuils.addView(Ui.texte(this,
-            "Le facteur éco s'applique à la fréquence actuelle de chaque machine AxeOS, jamais sous " +
-                "400 MHz. Le plafond de puissance ne coupe rien : il alerte. Le prix du kWh sert au " +
-                "bilan économique du tableau de bord — il ne déclenche aucune action.", 10f, Ui.TEXTE_3))
+            "Le facteur heures pleines s'applique à la fréquence pleine de chaque machine AxeOS " +
+                "(mémorisée dès qu'elle est lue, jamais sous 400 MHz). Option Week-end seule : " +
+                "réduit du lundi au vendredi, à fond le week-end et les jours fériés. " +
+                "Heures Creuses + Week-end : les nuits creuses de semaine restent à fond. " +
+                "Le plafond de puissance alerte seulement ; le prix du kWh ne déclenche rien.", 10f, Ui.TEXTE_3))
         racine.addView(Ui.carteBoite(this, contenu = carteSeuils))
 
         val actions = Ui.ligne(this)
@@ -102,7 +117,7 @@ class ReglesActivity : Activity() {
             .apply { marginEnd = Ui.dp(this@ReglesActivity, 8f) })
         actions.addView(Ui.bouton(this, "Enregistrer", principal = true) {
             Regles.enregistrerSeuils(this, temp.valeur(), facteur.valeur(), plafond.valeur(),
-                debut.valeur(), fin.valeur())
+                debut.valeur(), fin.valeur(), optionHc.isChecked)
             Reglages.enregistrerCout(this, tarif.valeur(), taux.valeur())
             Regles.journaliser(this, "seuils", "temp ${temp.valeur()} °C · éco ${facteur.valeur()} % · plafond ${plafond.valeur()} W", "")
             android.widget.Toast.makeText(this, Tr.t("Seuils enregistrés"), android.widget.Toast.LENGTH_SHORT).show()
@@ -112,13 +127,15 @@ class ReglesActivity : Activity() {
 
         // dans la plage éco ?
         val cal = Calendar.getInstance()
-        val debutNuit = Regles.debutNuit(this)
-        val finNuit = Regles.finNuit(this)
         val maintenant = heure(cal.get(Calendar.HOUR_OF_DAY))
+        val reduit = Regles.estJourReduit(this)
+        val option = if (Regles.heuresCreusesSemaine(this)) "Heures Creuses + Week-end" else "Week-end seul"
         val phrasePlage = if (Tr.anglais())
-            "Eco window: " + heure(debutNuit) + " → " + heure(finNuit) + " · now " + maintenant + "."
+            "Now " + maintenant + " · " + (if (reduit) "peak hours — reduced" else "off-peak — full") +
+                " · option: " + option + "."
         else
-            "Plage éco : " + heure(debutNuit) + " → " + heure(finNuit) + " · il est " + maintenant + "."
+            "Il est " + maintenant + " · " + (if (reduit) "heures pleines — fréquence réduite" else "heures creuses — pleine fréquence") +
+                " · option : " + option + "."
         racine.addView(Ui.texte(this, phrasePlage, 10.5f, Ui.TEXTE_3),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = Ui.dp(this@ReglesActivity, 10f) })

@@ -3,6 +3,7 @@ package com.silexperience.widgetmineurs
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
 import java.util.Calendar
 
 /**
@@ -35,15 +36,15 @@ object Regles {
     private const val CLE_JOURNAL = "r_journal"
     private const val TAILLE_JOURNAL = 60
 
-    const val ECO_NUIT = "eco_nuit"
+    const val HEURES_EDF = "heures_edf"
     const val GARDE_TEMP = "garde_temp"
     const val POOL_MORT = "pool_mort"
     const val PLAFOND_WATT = "plafond_watt"
 
     // valeurs par défaut, réglables dans l'écran
-    const val ECO_DEBUT_H = 22
-    const val ECO_FIN_H = 7
-    const val ECO_FACTEUR_PCT = 70
+    const val FACTEUR_PLEINES_PCT = 70
+    const val HC_DEBUT_H = 22
+    const val HC_FIN_H = 6
     const val GARDE_SEUIL_C = 74
     const val GARDE_DUREE_MIN = 5
     const val GARDE_PAS_MHZ = 50
@@ -68,9 +69,9 @@ object Regles {
 
     fun descriptions(): List<Desc> = listOf(
         Desc(
-            ECO_NUIT, "Éco nuit", "🌙",
-            "22:00 → 07:00 · AxeOS seulement",
-            "fréquence à 70 %, restaurée au matin",
+            HEURES_EDF, "Heures EDF", "⏱",
+            "Week-end et jours fériés à fond · réduit en semaine",
+            "réduit à 70 % en heures pleines, pleine fréquence en heures creuses",
             true, true
         ),
         Desc(
@@ -117,19 +118,23 @@ object Regles {
     fun nbArmes(ctx: Context): Int = descriptions().count { actif(ctx, it.id) }
 
     fun seuilTemp(ctx: Context): Int = p(ctx).getInt("r_temp", GARDE_SEUIL_C)
-    fun facteurEco(ctx: Context): Int = p(ctx).getInt("r_facteur", ECO_FACTEUR_PCT)
+    fun facteurEco(ctx: Context): Int = p(ctx).getInt("r_facteur", FACTEUR_PLEINES_PCT)
     fun plafondWatt(ctx: Context): Int = p(ctx).getInt("r_plafond", PLAFOND_W_DEFAUT)
-    fun debutNuit(ctx: Context): Int = p(ctx).getInt("r_debut", ECO_DEBUT_H)
-    fun finNuit(ctx: Context): Int = p(ctx).getInt("r_fin", ECO_FIN_H)
+    /** Option « Heures Creuses + Week-end » : 8 h creuses chaque nuit en semaine aussi. */
+    fun heuresCreusesSemaine(ctx: Context): Boolean = p(ctx).getBoolean("r_hc_semaine", false)
+    fun hcDebut(ctx: Context): Int = p(ctx).getInt("r_hc_debut", HC_DEBUT_H)
+    fun hcFin(ctx: Context): Int = p(ctx).getInt("r_hc_fin", HC_FIN_H)
 
-    fun enregistrerSeuils(ctx: Context, temp: Int, facteur: Int, plafond: Int, debutH: Int, finH: Int) {
+    fun enregistrerSeuils(ctx: Context, temp: Int, facteur: Int, plafond: Int,
+                          debutHc: Int, finHc: Int, hcSemaine: Boolean) {
         p(ctx).edit()
             .putInt("r_temp", temp).putInt("r_facteur", facteur).putInt("r_plafond", plafond)
-            .putInt("r_debut", debutH).putInt("r_fin", finH).apply()
+            .putInt("r_hc_debut", debutHc).putInt("r_hc_fin", finHc)
+            .putBoolean("r_hc_semaine", hcSemaine).apply()
     }
 
     fun seuils(ctx: Context): IntArray =
-        intArrayOf(seuilTemp(ctx), facteurEco(ctx), plafondWatt(ctx), debutNuit(ctx), finNuit(ctx))
+        intArrayOf(seuilTemp(ctx), facteurEco(ctx), plafondWatt(ctx), hcDebut(ctx), hcFin(ctx))
 
     // ── évaluation ──────────────────────────────────────────────────────
     /**
@@ -140,7 +145,7 @@ object Regles {
         if (json == null) return emptyList()
         val messages = ArrayList<String>()
         for (etape in listOf<(Context, JSONObject) -> List<String>>(
-            ::ecoNuit, ::gardeTemp, ::poolMort, ::plafondWatt
+            ::heuresEdf, ::gardeTemp, ::poolMort, ::plafondWatt
         )) {
             try {
                 messages.addAll(etape(ctx, json))
@@ -152,68 +157,66 @@ object Regles {
         return messages
     }
 
-    // ── 1. éco nuit ─────────────────────────────────────────────────────
-    private fun dansPlageNuit(ctx: Context): Boolean {
-        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val debut = debutNuit(ctx)
-        val fin = finNuit(ctx)
-        return if (debut > fin) h >= debut || h < fin else h in debut until fin
+    // ── 1. heures EDF (option Week-end / Heures Creuses + Week-end) ────
+    /** Vrai si l'on est en heures pleines : la fréquence des machines doit être réduite. */
+    fun estJourReduit(ctx: Context): Boolean {
+        val cal = Calendar.getInstance()
+        val jour = LocalDate.now(java.time.ZoneId.systemDefault())
+        return HeuresEdf.estReduit(
+            jour, cal.get(Calendar.HOUR_OF_DAY),
+            heuresCreusesSemaine(ctx), hcDebut(ctx), hcFin(ctx)
+        )
     }
 
-    private fun ecoNuit(ctx: Context, json: JSONObject): List<String> {
-        if (!actif(ctx, ECO_NUIT)) return emptyList()
+    /**
+     * Pleine fréquence le samedi, le dimanche et les jours fériés (et les nuits creuses si
+     * l'option « Heures Creuses + Week-end » est cochée) ; réduite en heures pleines.
+     *
+     * La fréquence « pleine » de chaque machine est mémorisée dès qu'on la lit ≥ 500 MHz :
+     * le week-end la règle la rétablit, sans jamais inventer une valeur pour une machine
+     * qui n'aurait pas encore tourné à pleine fréquence.
+     */
+    private fun heuresEdf(ctx: Context, json: JSONObject): List<String> {
+        if (!actif(ctx, HEURES_EDF)) return emptyList()
         val prefs = p(ctx)
-        val dansPlage = dansPlageNuit(ctx)
-        val applique = prefs.getBoolean("r_eco_applique", false)
+        val reduit = estJourReduit(ctx)
         val out = ArrayList<String>()
 
-        if (dansPlage && !applique) {
-            val avant = JSONObject()
-            var faites = 0
-            var ignorees = 0
-            for (m in machinesEnLigne(json)) {
-                val freq = lireFreq(m.ip)
-                if (freq == null || freq <= 400) { ignorees++; continue }
-                val cible = maxOf(400, freq * facteurEco(ctx) / 100)
-                if (cible >= freq) { ignorees++; continue }
+        for (m in machinesEnLigne(json)) {
+            val freq = lireFreq(m.ip) ?: continue
+            val clePleine = "r_he_pleine_" + m.ip
+            val memorisee = prefs.getInt(clePleine, 0)
+            // Une fréquence ≥ 500 MHz est une fréquence de pleine charge (Bitaxe 525, NerdQAxe 650).
+            if (freq >= 500 && freq > memorisee) prefs.edit().putInt(clePleine, freq).apply()
+            val pleine = maxOf(memorisee, if (freq >= 500) freq else 0)
+
+            if (reduit) {
+                if (pleine <= 400) continue          // pleine fréquence inconnue : on ne devine pas
+                val cible = maxOf(400, pleine * facteurEco(ctx) / 100)
+                if (cible >= freq) continue          // déjà réduite (ou plus bas encore)
                 val champs = JSONObject().put("frequency", cible)
                 val av = JSONObject().apply {
                     put("ip", m.ip); put("nom", m.nom); put("frequency", freq)
                 }
                 val r = Controles.appliquerReglages(ctx, m.ip, m.nom, champs, av, false)
                 if (r.ok) {
-                    avant.put(m.ip, freq)
-                    faites++
+                    journaliser(ctx, HEURES_EDF, m.nom + " · heures pleines",
+                        freq.toString() + " → " + cible.toString() + " MHz")
                     out.add(m.nom + " : " + freq + " → " + cible + " MHz")
-                } else {
-                    out.add(m.nom + " : " + r.message)
                 }
-            }
-            prefs.edit().putBoolean("r_eco_applique", true).putString("r_eco_avant", avant.toString()).apply()
-            journaliser(ctx, ECO_NUIT, "appliquée à $faites machine(s)" + if (ignorees > 0) ", $ignorees ignorée(s)" else "", "")
-            if (faites == 0) out.add(Tr.t("aucune machine AxeOS à régler"))
-
-        } else if (!dansPlage && applique) {
-            val avant = try { JSONObject(prefs.getString("r_eco_avant", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
-            val cles = avant.keys()
-            var rendues = 0
-            while (cles.hasNext()) {
-                val ip = cles.next()
-                val freq = avant.optInt(ip, 0)
-                if (freq <= 0) continue
-                val nom = nomDe(json, ip) ?: ip
-                val courante = lireFreq(ip)
-                if (courante != null && courante == freq) { rendues++; continue }
-                val champs = JSONObject().put("frequency", freq)
+            } else {
+                if (pleine <= 400 || freq == pleine) continue
+                val champs = JSONObject().put("frequency", pleine)
                 val av = JSONObject().apply {
-                    put("ip", ip); put("nom", nom); put("frequency", courante ?: 0)
+                    put("ip", m.ip); put("nom", m.nom); put("frequency", freq)
                 }
-                val r = Controles.appliquerReglages(ctx, ip, nom, champs, av, false)
-                if (r.ok) rendues++
+                val r = Controles.appliquerReglages(ctx, m.ip, m.nom, champs, av, false)
+                if (r.ok) {
+                    journaliser(ctx, HEURES_EDF, m.nom + " · heures creuses",
+                        freq.toString() + " → " + pleine.toString() + " MHz")
+                    out.add(m.nom + " : " + freq + " → " + pleine + " MHz")
+                }
             }
-            prefs.edit().putBoolean("r_eco_applique", false).remove("r_eco_avant").apply()
-            journaliser(ctx, ECO_NUIT, "fin de plage", "$rendues machine(s) rendue(s) à leur fréquence")
-            if (rendues > 0) out.add(Tr.t("fin de la plage éco — fréquences d'origine restaurées"))
         }
         return out
     }
@@ -264,6 +267,8 @@ object Regles {
                     if (debut == 0L) {
                         prefs.edit().putLong(cleFroid, now).apply()
                     } else if (now - debut >= GARDE_REFROIDI_S) {
+                        // Les heures pleines commandent : restaurer ici annulerait la réduction EDF.
+                        if (actif(ctx, HEURES_EDF) && estJourReduit(ctx)) continue
                         val courante = lireFreq(m.ip)
                         val champs = JSONObject().put("frequency", orig)
                         val av = JSONObject().apply {
@@ -437,10 +442,8 @@ object Regles {
 
     /** Ce que l'écran affiche en tête : la règle qui agit en ce moment, ou l'état neutre. */
     fun etatCourant(ctx: Context): String {
-        if (actif(ctx, ECO_NUIT) && dansPlageNuit(ctx) && p(ctx).getBoolean("r_eco_applique", false))
-            return Tr.t("Éco nuit")
-        if (actif(ctx, ECO_NUIT) && dansPlageNuit(ctx)) return Tr.t("Éco nuit")
-        if (actif(ctx, ECO_NUIT)) return Tr.t("Jour")
-        return Tr.t("Aucune règle active")
+        if (!actif(ctx, HEURES_EDF)) return Tr.t("Aucune règle active")
+        return if (estJourReduit(ctx)) Tr.t("Heures pleines — réduit")
+        else Tr.t("Heures creuses — à fond")
     }
 }
